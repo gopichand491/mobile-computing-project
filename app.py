@@ -151,6 +151,13 @@ with st.sidebar:
     st.page_link("pages/10_Career_Report.py", label="📄 Career Report (PDF)")
     st.page_link("pages/13_AI_Career_Assistant.py", label="🤖 AI Career Assistant")
 
+    st.markdown("**Advanced AI Suite**")
+    st.page_link("pages/14_AI_Resume_Builder.py", label="📄 AI Resume Builder & ATS")
+    st.page_link("pages/15_AI_Mock_Interview.py", label="🎤 AI Mock Interview")
+    st.page_link("pages/16_Live_Job_Opportunities.py", label="💼 Live Job Opportunities")
+    st.page_link("pages/17_AI_Voice_Assistant.py", label="🎙️ AI Voice Assistant")
+    st.page_link("pages/18_AI_Career_Prediction.py", label="🔮 Career Prediction Hub")
+
     st.markdown("**Documentation & Data**")
     st.page_link("pages/11_Dataset_Information.py", label="🗄️ Dataset Information")
     st.page_link("pages/12_About_Project.py", label="ℹ️ About Project")
@@ -287,6 +294,37 @@ for col, (icon, title, desc, accent, btn_text, btn_key, page) in zip([c1, c2, c3
             <div style="position:absolute; bottom:0; left:0; right:0; height:2px;
                 background:linear-gradient(90deg, transparent, {accent}, transparent);
                 opacity:0.4;"></div>
+        </div>
+        """, unsafe_allow_html=True)
+        if st.button(btn_text, key=btn_key, use_container_width=True):
+            st.switch_page(page)
+
+# ── Advanced AI Career Suite (5 Industry Modules) ────────────────
+st.markdown("<br>", unsafe_allow_html=True)
+st.markdown("## ✨ Advanced AI Career Suite")
+a1, a2, a3, a4, a5 = st.columns(5)
+advanced_cards = [
+    ("📄", "AI Resume & ATS", "PDF section parser, Gemini ATS scoring & 3 PDF templates.",
+     "#00D4FF", "Resume Builder →", "adv_btn_1", "pages/14_AI_Resume_Builder.py"),
+    ("🎤", "Mock Interview", "Technical & HR interviews with Gemini scoring & feedback.",
+     "#7B2FFF", "Mock Interview →", "adv_btn_2", "pages/15_AI_Mock_Interview.py"),
+    ("💼", "Live Jobs", "Real-time listings from Remotive, Arbeitnow & The Muse.",
+     "#00F5D4", "Browse Jobs →", "adv_btn_3", "pages/16_Live_Job_Opportunities.py"),
+    ("🎙️", "Voice Assistant", "English & Telugu voice career Q&A with spoken answers.",
+     "#FF006E", "Voice Assistant →", "adv_btn_4", "pages/17_AI_Voice_Assistant.py"),
+    ("🔮", "Career Predictor", "Readiness radar, missing skills & 4-stage AI roadmaps.",
+     "#FFD700", "Career Predictor →", "adv_btn_5", "pages/18_AI_Career_Prediction.py"),
+]
+for col, (icon, title, desc, accent, btn_text, btn_key, page) in zip([a1, a2, a3, a4, a5], advanced_cards):
+    with col:
+        st.markdown(f"""
+        <div class="workflow-card">
+            <div style="font-size:2.1rem; margin-bottom:0.4rem;">{icon}</div>
+            <h4 style="color:white; margin:0.2rem 0; font-size:0.98rem;">{title}</h4>
+            <p style="color:#7B8FA3; font-size:0.8rem; line-height:1.35;">{desc}</p>
+            <div style="position:absolute; bottom:0; left:0; right:0; height:2px;
+                background:linear-gradient(90deg, transparent, {accent}, transparent);
+                opacity:0.45;"></div>
         </div>
         """, unsafe_allow_html=True)
         if st.button(btn_text, key=btn_key, use_container_width=True):

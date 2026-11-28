@@ -180,12 +180,21 @@ if not pathway:
     pathway = get_learning_path(target_career, missing_for_target)
     save_pathway(student_id, target_career, pathway)
 
-progress_data = get_progress(student_id, target_career)
+status_map = get_progress(student_id, target_career)
 overall_progress = get_overall_progress(student_id)
-
-total_topics = progress_data["total_topics"]
-completed_topics = progress_data["completed_topics"]
-progress_pct = progress_data["progress_pct"]
+target_stat = next(
+    (o for o in overall_progress if o["career_title"].strip().lower() == target_career.strip().lower()),
+    None,
+)
+total_topics = target_stat["total_topics"] if target_stat else len(pathway)
+completed_topics = target_stat["completed_topics"] if target_stat else sum(1 for v in status_map.values() if v)
+progress_pct = target_stat["progress_pct"] if target_stat else (round(completed_topics / total_topics * 100, 1) if total_topics else 0.0)
+progress_data = {
+    "total_topics": total_topics,
+    "completed_topics": completed_topics,
+    "progress_pct": progress_pct,
+    "status_map": status_map,
+}
 
 # 5. Calculate Career Readiness Score
 # Formula: 45% ML Career Match + 35% Pathway Completion + 20% Diagnostic Assessment Score

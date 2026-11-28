@@ -94,6 +94,61 @@ def setup_database(seed_demo: bool = True):
         )
     """)
 
+    # Resume analyses & builder history table
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS resume_analyses (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            student_id      INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+            filename        TEXT NOT NULL,
+            target_role     TEXT,
+            extracted_json  TEXT,
+            ats_score       REAL,
+            feedback_json   TEXT,
+            template_name   TEXT,
+            created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    # Mock interview sessions table
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS interview_sessions (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            student_id      INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+            job_role        TEXT NOT NULL,
+            interview_type  TEXT NOT NULL,
+            overall_score   REAL DEFAULT 0,
+            summary_json    TEXT,
+            created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    # Individual interview question responses table
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS interview_responses (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id      INTEGER NOT NULL REFERENCES interview_sessions(id) ON DELETE CASCADE,
+            question_index  INTEGER,
+            question        TEXT,
+            answer          TEXT,
+            score           REAL,
+            feedback        TEXT,
+            strengths       TEXT,
+            weaknesses      TEXT
+        )
+    """)
+
+    # Voice assistant interactions table (Module 4)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS voice_interactions (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            student_id      INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+            language        TEXT DEFAULT 'English',
+            transcript      TEXT,
+            response_text   TEXT,
+            created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
     conn.commit()
     conn.close()
     print("[DB] Database tables created / verified.")

@@ -1,11 +1,11 @@
-# SkillMatch – Mobile Skill-Based Learning and Career Recommendation System
+# SkillMatch – AI-Powered Career Guidance & Learning Platform
 
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://share.streamlit.io/)
 [![GitHub Repository](https://img.shields.io/badge/GitHub-Repository-blue?logo=github)](https://github.com/gopichand491/mobile-computing-project)
 [![Python Version](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**SkillMatch** is a fully functional, intelligent career guidance and skill development application developed as a B.Tech academic project. It analyzes a student's skills and interests, calculates real-time match scores against occupational career profiles using Machine Learning, identifies 3-tier skill gaps, generates multi-level learning roadmaps, tracks progress persistently in SQLite, and exports official downloadable PDF reports.
+**SkillMatch** is a full-stack, AI-powered career guidance and skill development platform built with Python, Streamlit, SQLite, Scikit-learn, and the Google Gemini REST API. It analyzes a student's academic profile, skills, interests, and diagnostic scores to recommend careers, diagnose 3-tier skill gaps, build ATS-scored resumes, run AI mock interviews, surface live job opportunities, answer questions by voice (English & Telugu), predict career readiness trajectories, and export official downloadable PDF reports.
 
 - **GitHub Repository**: [https://github.com/gopichand491/mobile-computing-project](https://github.com/gopichand491/mobile-computing-project)
 - **Live Deployment Platform**: Streamlit Community Cloud
@@ -13,99 +13,105 @@
 ---
 
 ## 📋 Table of Contents
-1. [Project Objectives](#1-project-objectives)
+1. [Project Objectives & New Modules](#1-project-objectives--new-modules)
 2. [Problem Statement & Proposed Solution](#2-problem-statement--proposed-solution)
 3. [Technology Stack](#3-technology-stack)
 4. [Dataset Details & Transparency](#4-dataset-details--transparency)
 5. [Machine Learning Algorithm](#5-machine-learning-algorithm)
 6. [Core Modules & Architecture](#6-core-modules--architecture)
-7. [Application Pages (12 Pages)](#7-application-pages-12-pages)
+7. [Application Pages (18 Pages)](#7-application-pages-18-pages)
 8. [Live Demonstration Guide](#8-live-demonstration-guide)
 9. [Installation & Local Execution](#9-installation--local-execution)
-10. [Streamlit Community Cloud Deployment](#10-streamlit-community-cloud-deployment)
+10. [Streamlit Community Cloud Deployment & Secrets Setup](#10-streamlit-community-cloud-deployment--secrets-setup)
 11. [Testing & Verification](#11-testing--verification)
 
 ---
 
-## 1. Project Objectives
+## 1. Project Objectives & New Modules
 
-1. **Student Registration & Profiling**: Collect and validate academic records, educational level, technical skills, soft skills, and career interests.
-2. **Interactive Skill Assessment**: Provide diagnostic multiple-choice quiz questions and domain rating matrices to benchmark competencies automatically.
-3. **Machine Learning Recommendations**: Compute dynamic match percentages using TF-IDF Vectorization and Cosine Similarity against occupational requirements.
-4. **Skill Gap Diagnosis**: Categorize competencies into Competent (>=3.0), Low-Proficiency (<3.0), and Missing Gaps.
-5. **Multi-Career Comparison**: Enable side-by-side comparison of 3+ career roles with requirements matrices and best-fit verdicts.
-6. **3-Tier Personalized Learning Pathway**: Curate structured roadmaps divided into Beginner, Intermediate, and Advanced tiers with verified learning resources.
-7. **Persistent Progress Tracking**: Allow students to check off topics with real-time SQLite persistence across application restarts.
-8. **Downloadable Career Report**: Export an official academic career dossier in PDF format using ReportLab.
-9. **Smart AI Career Assistant Chatbot**: 24/7 interactive AI career counselor powered by real Google Gemini / OpenAI APIs with live student profile context injection.
+### Core Career Intelligence Platform
+1. **Student Registration & Profiling**: Validate academic records, education level, technical/soft skills, and career interests in SQLite.
+2. **Interactive Skill Assessment**: Diagnostic multiple-choice tests and proficiency rating matrices synchronized with SQLite.
+3. **Machine Learning Recommendations**: Dynamic match percentages using TF-IDF Vectorization and Cosine Similarity against occupational requirements.
+4. **Skill Gap Diagnosis & Comparison**: Categorize competencies into Competent (`>= 3.0`), Low-Proficiency (`< 3.0`), and Missing Gaps, plus side-by-side multi-career comparison.
+5. **3-Tier Personalized Learning Pathway & Progress Tracking**: Structured Beginner, Intermediate, and Advanced roadmaps with verified links and SQLite completion tracking.
+6. **Official PDF Career Report & AI Career Chatbot**: Downloadable ReportLab dossier plus a 24/7 context-aware Gemini / Built-in Local AI mentor.
+
+### 5 Advanced AI Suite Modules
+7. **📄 AI Resume Builder & ATS Analyzer (`pages/14_AI_Resume_Builder.py`)**:
+   - Upload PDF resumes and extract Education, Skills, Experience, and Projects via `pypdf` + Gemini AI (with deterministic fallback).
+   - Compute ATS compatibility scores (`0–100`), keyword matches/gaps, strengths, and actionable improvement suggestions saved to SQLite.
+   - Generate clean, ATS-friendly downloadable PDF resumes across 3 templates: **Modern Tech**, **Executive Classic**, and **Minimalist Creative**.
+8. **🎤 AI Mock Interview System (`pages/15_AI_Mock_Interview.py`)**:
+   - Conduct **Technical**, **HR / Behavioral**, or **Mixed** interviews customized to student skills and target roles.
+   - Evaluate answers per question using Gemini AI (with deterministic keyword/depth fallback) returning scores (`0–10`), strengths, weaknesses, and ideal-answer tips, plus full performance charts and SQLite history.
+9. **💼 Live Job Opportunities (`pages/16_Live_Job_Opportunities.py`)**:
+   - Fetches real-time public job openings (internships, fresher, remote, full-time, part-time) from verified public APIs: **Remotive**, **Arbeitnow**, and **The Muse**.
+   - Transparently computes skill-match percentages, matched/missing skill badges, eligibility labels, and direct application links (**zero fabricated/dummy listings**).
+10. **🎙️ AI Voice Assistant (`pages/17_AI_Voice_Assistant.py`)**:
+    - Supports **English** and **Telugu (`తెలుగు`)** career Q&A using microphone audio capture (`st.audio_input`), Gemini multimodal transcription, and browser dictation helpers.
+    - Generates personalized answers using student profile context and speaks responses via `gTTS` MP3 synthesis (with browser `SpeechSynthesis` fallback), saving interactions in SQLite.
+11. **🔮 AI Career Prediction & Skill Gap Hub (`pages/18_AI_Career_Prediction.py`)**:
+    - Combines student education, interests, registered skills, diagnostic scores, learning progress, and Scikit-learn TF-IDF similarity across 60+ occupational roles.
+    - Displays top-3 predicted careers, multi-dimensional readiness radar charts, critical missing-skill breakdowns, AI explanations, and 4-stage personalized roadmaps with 1-click sync to **Learning Pathway**.
 
 ---
 
 ## 2. Problem Statement & Proposed Solution
 
 ### Problem Statement
-Graduating engineering students frequently lack clarity on which career trajectories align with their true competencies. Traditional career portals provide generic advice without diagnosing specific skill deficits or mapping step-by-step remediation roadmaps.
+Graduating engineering students frequently lack clarity on which career trajectories align with their true competencies, how their resumes fare in ATS filters, how to practice realistic interviews, and which live openings match their skills.
 
-### Existing System vs. SkillMatch Proposed System
+### Existing System vs. SkillMatch Platform
 
-| Feature | Existing Portals | SkillMatch Proposed System |
+| Feature | Traditional Portals | SkillMatch Platform |
 | :--- | :--- | :--- |
-| **Personalization** | Static questionnaires, generic lists | Deterministic ML matching using TF-IDF + Cosine Similarity |
-| **Dataset** | Hardcoded or undocumented | Standardized U.S. DOL O*NET occupational dataset (53+ careers) |
-| **Competency Diagnosis**| Binary yes/no | 3-Tier: Competent (>=3.0), Low-Proficiency (<3.0), Missing Gap |
-| **Career Comparison** | None or manual notes | Automated side-by-side comparison across 3+ target roles |
-| **Curriculum Pathway** | Generic course ads | 3-Tier (Beginner, Intermediate, Advanced) roadmaps |
-| **Persistence** | Session-only or requires cloud SaaS | Local SQLite database with ACID transactions and foreign keys |
-| **Reporting** | Web-only text | Downloadable official academic PDF report |
+| **Personalization** | Static questionnaires | TF-IDF + Cosine Similarity + Multi-dimensional Career Prediction |
+| **Dataset** | Hardcoded / opaque | Standardized U.S. DOL O*NET occupational dataset (60+ careers) |
+| **Competency Diagnosis** | Binary yes/no | 3-Tier Diagnosis + Radar Readiness Breakdown |
+| **Resume & ATS** | Manual templates only | PDF extraction (`pypdf`), Gemini ATS scoring & 3 PDF templates |
+| **Interview Practice** | Static question lists | Interactive Gemini-evaluated Technical/HR mock interviews |
+| **Live Openings** | Stale or manual links | Verified live public APIs (Remotive, Arbeitnow, The Muse) matched to profile |
+| **Voice Support** | Text-only | English & Telugu voice Q&A + spoken MP3 answers |
+| **Persistence** | Session-only | 10-table SQLite database (WAL mode, foreign keys) |
 
 ---
 
 ## 3. Technology Stack
 
 - **Programming Language**: Python 3.9+
-- **Web Frontend**: Streamlit (Responsive dark blue & white UI)
-- **Data Processing**: Pandas & NumPy
-- **Machine Learning**: Scikit-learn (`TfidfVectorizer`, `cosine_similarity`)
-- **Data Visualizations**: Plotly Graph Objects & Plotly Express (Radar, Bar, Pie charts)
-- **Database**: SQLite3 (WAL mode, foreign key enforcement, connection timeouts)
-- **PDF Generation**: ReportLab
-- **Automated Testing**: Pytest (30 test cases)
+- **Web Frontend**: Streamlit (`>=1.40.0`, responsive dark-navy & neon glassmorphism UI for desktop & mobile)
+- **Cloud Reasoning & Speech**: Google Gemini REST API (`gemini-flash-lite-latest`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-flash-latest` via `X-goog-api-key` header) + Built-in Local AI fallback
+- **Voice Synthesis**: `gTTS` (`>=2.5.0`, English & Telugu MP3 synthesis) + Web Speech API helpers
+- **Data Processing & ML**: Pandas, NumPy, Scikit-learn (`TfidfVectorizer`, `cosine_similarity`)
+- **Data Visualizations**: Plotly Graph Objects & Plotly Express
+- **Database**: SQLite3 (WAL mode, foreign key enforcement, connection pooling)
+- **PDF Parsing & Generation**: `pypdf` (`>=4.0.0`) & `ReportLab` (`>=4.0.0`)
+- **Automated Testing**: Pytest + Streamlit `AppTest`
 
 ---
 
 ## 4. Dataset Details & Transparency
 
-- **Primary Source**: O*NET Online Occupational Information Network
-- **Provider**: U.S. Department of Labor / Employment and Training Administration
+- **Primary Source**: O*NET Online Occupational Information Network (U.S. Department of Labor / Employment & Training Administration)
 - **URL**: https://www.onetcenter.org/database.html
 - **License**: Public Domain (U.S. Government Open Data)
-- **Version**: O*NET 28.1 Database
-- **Processed File**: `data/processed/cleaned_career_skills.csv` (53 curated career profiles spanning 7 domains: Technology & IT, Data Science & Analytics, Business & Management, Healthcare, Engineering, Creative & Design, Education)
-- **Sample Upload**: Students can also upload their own custom CSV dataset directly in the application under Page 11 (`Dataset Information`).
+- **Processed File**: `data/processed/cleaned_career_skills.csv` (60 curated career profiles spanning 7 domains: Technology & IT, Data Science & Analytics, Business & Management, Healthcare, Engineering, Creative & Design, Education)
+- **Live Job APIs**: Public endpoints of [Remotive](https://remotive.com/api/remote-jobs), [Arbeitnow](https://www.arbeitnow.com/api/job-board-api), and [The Muse](https://www.themuse.com/api/public/jobs) (no fake/hardcoded fallback jobs).
+- **Custom Dataset Upload**: Supported under Page 11 (`Dataset Information`).
 
 ---
 
 ## 5. Machine Learning Algorithm
 
-SkillMatch uses **TF-IDF Vectorization combined with Cosine Similarity**.
-
-### Mathematical Formulation
+SkillMatch uses **TF-IDF Vectorization combined with Cosine Similarity**:
 
 1. **Term Frequency – Inverse Document Frequency (TF-IDF)**:
-   $$\text{TF}(t, d) = \frac{\text{count of term } t \text{ in document } d}{\text{total terms in } d}$$
-   $$\text{IDF}(t) = \log\left(\frac{1 + N}{1 + \text{df}(t)}\right) + 1$$
-   $$\text{TF-IDF}(t, d) = \text{TF}(t, d) \times \text{IDF}(t)$$
-   Each career's required skills list is treated as a document. Specialized skills receive higher weights, while ubiquitous skills receive normalized weights.
-
-2. **Student Vector Projection**:
-   The student's registered and assessed skills are projected into the identical $N$-dimensional TF-IDF space.
-
+   $$\text{TF}(t, d) = \frac{\text{count of term } t \text{ in document } d}{\text{total terms in } d}, \qquad \text{IDF}(t) = \log\left(\frac{1 + N}{1 + \text{df}(t)}\right) + 1$$
+2. **Student Vector Projection**: Registered and assessed skills are projected into the fitted occupational TF-IDF vector space.
 3. **Cosine Similarity**:
-   $$\text{Cosine Similarity}(S, C) = \frac{S \cdot C}{\|S\| \times \|C\|} = \frac{\sum_{i=1}^n S_i C_i}{\sqrt{\sum_{i=1}^n S_i^2} \sqrt{\sum_{i=1}^n C_i^2}}$$
-   - $\text{Match Percentage} = \min(100.0, \text{Cosine Similarity} \times 100\%)$
-
-4. **Transparent Explainability**:
-   For every recommended career, the system dynamically outputs an explainable rationale breaking down exactly which skills match, which missing skills should be acquired, and how the role relates to the student's career interests.
+   $$\text{Cosine Similarity}(S, C) = \frac{S \cdot C}{\|S\| \times \|C\|}$$
+4. **Multi-Dimensional Career Prediction**: Combines technical skill coverage, skill depth, SQLite assessment scores, learning momentum, education/interest fit, and TF-IDF similarity into a transparent 0–100 readiness index.
 
 ---
 
@@ -113,173 +119,168 @@ SkillMatch uses **TF-IDF Vectorization combined with Cosine Similarity**.
 
 ```
 SkillMatch/
+├── app.py                              # Entry point, sidebar navigation & Home dashboard
+├── requirements.txt                    # Streamlit Cloud & local dependencies
+├── README.md                           # Documentation & setup guide
+├── .gitignore                          # Protects secrets (.streamlit/secrets.toml, .env, *.db)
 │
-├── app.py                          # Main entry point & Dynamic Live Dashboard
-├── requirements.txt                # Project dependencies
-├── README.md                       # Comprehensive documentation
-├── .gitignore                      # Git ignore rules
+├── .streamlit/
+│   └── config.toml                     # Theme & server configuration
 │
 ├── data/
-│   ├── raw/                        # Source data directory
-│   ├── processed/
-│   │   └── cleaned_career_skills.csv  # 53 Cleaned occupational profiles
-│   ├── sample/
-│   │   └── sample_student_data.csv    # Sample student profiles
-│   └── DATASET_INFO.md             # Dataset data dictionary & citation
+│   ├── raw/                            # Source datasets
+│   ├── processed/cleaned_career_skills.csv
+│   └── sample/sample_student_data.csv
 │
 ├── database/
-│   ├── db_connection.py            # SQLite connection pool with timeout & WAL
-│   ├── db_setup.py                 # 6-table relational schema definition
-│   └── skillmatch.db               # SQLite database file
-│
-├── modules/
-│   ├── student_registration.py     # Student CRUD, validation & login
-│   ├── skill_assessment.py         # MCQ grading, rating matrix, and profile sync
-│   ├── learner_profile.py          # Profile metric aggregation
-│   ├── career_recommendation.py    # Database persistence of recommendations
-│   ├── skill_gap_analysis.py       # 3-tier gap deficit diagnosis
-│   ├── learning_pathway.py         # 3-tier roadmap generator (Beg/Int/Adv)
-│   ├── progress_tracking.py        # Cross-career topic completion accounting
-│   └── report_generator.py         # ReportLab PDF dossier generation
+│   ├── db_connection.py                # SQLite connection pool (WAL, FK constraints)
+│   └── db_setup.py                     # 10-table schema + demo profile seeding
 │
 ├── ml/
-│   ├── data_preprocessing.py       # Data cleaning & sample dataset loader
-│   ├── feature_engineering.py      # TF-IDF SkillFeatureEncoder class
-│   ├── recommendation_model.py     # Cosine similarity engine & rationale generator
-│   └── model_evaluation.py         # Recommendation diversity & coverage metrics
+│   ├── data_preprocessing.py           # Dataset cleaning & O*NET loader
+│   ├── feature_engineering.py          # TF-IDF SkillFeatureEncoder
+│   ├── recommendation_model.py         # Cosine similarity recommender + rationales
+│   └── model_evaluation.py             # Diversity & coverage evaluation
+│
+├── modules/
+│   ├── student_registration.py         # Student CRUD & authentication
+│   ├── skill_assessment.py             # MCQ grading & competency sync
+│   ├── learner_profile.py              # Profile analytics helpers
+│   ├── career_recommendation.py        # Recommendation persistence
+│   ├── skill_gap_analysis.py           # 3-tier deficit diagnosis
+│   ├── learning_pathway.py             # 3-tier curriculum generator & SQLite sync
+│   ├── progress_tracking.py            # Topic completion tracking
+│   ├── report_generator.py             # Official ReportLab career dossier PDF
+│   ├── ai_chatbot.py                   # Gemini REST API (X-goog-api-key) + Local AI fallback
+│   ├── resume_engine.py                # PDF extractor, Gemini ATS analyzer & 3 PDF templates
+│   ├── mock_interview.py               # Technical/HR interview generator & evaluator
+│   ├── job_opportunities.py            # Remotive, Arbeitnow & The Muse live API aggregator
+│   ├── voice_assistant.py              # English/Telugu voice Q&A, gTTS & Gemini transcription
+│   └── career_prediction.py            # Career prediction radar, gap diagnosis & 4-stage roadmap
 │
 ├── pages/
-│   ├── 1_Dashboard.py              # Dashboard redirect / view
-│   ├── 2_Registration.py           # Student Registration & Login
-│   ├── 3_Skill_Assessment.py       # Interactive MCQ Quiz & Rating Matrix
-│   ├── 4_Learner_Profile.py        # Visual Analytics (Radar, Bar, Pie)
-│   ├── 5_Career_Recommendations.py # Top 5 ML Recommendations + Explanations
-│   ├── 6_Skill_Gap_Analysis.py     # Competent, Low-Proficiency & Missing Gaps
-│   ├── 7_Career_Comparison.py      # Multi-Career Side-by-Side Comparison
-│   ├── 8_Learning_Pathway.py       # 3-Tier Roadmap (Beginner/Int/Adv)
-│   ├── 9_Progress_Tracking.py      # Real-time Topic Completion Tracking
-│   ├── 10_Career_Report.py         # Live Dossier Preview & PDF Download
-│   ├── 11_Dataset_Information.py   # O*NET Dataset Explorer & CSV Uploader
-│   └── 12_About_Project.py         # System Architecture & Algorithms
+│   ├── 1_Dashboard.py                  # Analytics Dashboard
+│   ├── 2_Registration.py               # Registration, Login & 1-Click Demo
+│   ├── 3_Skill_Assessment.py           # Interactive MCQ Quiz & Skill Matrix
+│   ├── 4_Learner_Profile.py            # Visual Competency Analytics
+│   ├── 5_Career_Recommendations.py     # Top ML Career Recommendations
+│   ├── 6_Skill_Gap_Analysis.py         # 3-Tier Gap Diagnosis
+│   ├── 7_Career_Comparison.py          # Multi-Career Side-by-Side Comparison
+│   ├── 8_Learning_Pathway.py           # 3-Tier Roadmap Checklists
+│   ├── 9_Progress_Tracking.py          # Cross-Career Completion Tracking
+│   ├── 10_Career_Report.py             # Downloadable Official PDF Report
+│   ├── 11_Dataset_Information.py       # O*NET Explorer & CSV Upload
+│   ├── 12_About_Project.py             # Architecture & Algorithms
+│   ├── 13_AI_Career_Assistant.py       # Full-Screen AI Career Mentor
+│   ├── 14_AI_Resume_Builder.py         # Module 1: AI Resume Builder & ATS Analyzer
+│   ├── 15_AI_Mock_Interview.py         # Module 2: AI Mock Interview System
+│   ├── 16_Live_Job_Opportunities.py    # Module 3: Live Job Opportunities
+│   ├── 17_AI_Voice_Assistant.py        # Module 4: AI Voice Assistant (English & Telugu)
+│   └── 18_AI_Career_Prediction.py      # Module 5: Career Prediction & Skill Gap Hub
 │
-├── assets/styles/style.css         # Dark blue & white responsive theme
+├── tools/
+│   └── validate_gemini_key.py          # Diagnostic tool for verifying Gemini API keys
 │
-└── tests/
-    ├── test_database.py            # Registration, login, validation & DB tests
-    ├── test_preprocessing.py       # Data integrity, O*NET codes & columns
-    ├── test_recommendation.py      # Recommendation engine & cosine metrics
-    └── test_workflow_and_report.py # Quiz grading, 3-tier roadmaps, PDF generation
+└── tests/                              # 10 automated pytest suites (131 tests) + verify_features.py
 ```
 
 ---
 
-## 7. Application Pages (13 Pages)
+## 7. Application Pages (18 Pages)
 
-1. **🏠 Home Dashboard (`app.py`)**: Real-time academic metrics for logged-in students, guided workflow pipeline, and 1-click Demo Account loader.
-2. **📝 Student Registration (`pages/2_Registration.py`)**: Input validation, new account creation, email login, and instant demo account initialization.
-3. **📊 Skill Assessment (`pages/3_Skill_Assessment.py`)**: 12 interactive multiple-choice questions across Python, Java, SQL, ML, Git, and Soft Skills with instant score calculation and database synchronization.
-4. **👤 Learner Profile (`pages/4_Learner_Profile.py`)**: Interactive Plotly radar chart, horizontal competency bars, and proficiency distribution pie chart.
-5. **🎯 Career Recommendations (`pages/5_Career_Recommendations.py`)**: Top 5 careers ranked by match percentage with domain filters, competency coverage bars, and recommendation explanations.
-6. **📉 Skill Gap Analysis (`pages/6_Skill_Gap_Analysis.py`)**: 3-tier classification: Competent skills (>=3), Low-Proficiency skills (<3), and Missing Gaps with cross-career priority frequency ranking.
-7. **⚖️ Career Comparison (`pages/7_Career_Comparison.py`)**: Side-by-side comparison of 3+ target roles with skill requirement matrices and best-fit verdicts.
-8. **🗺️ Learning Pathway (`pages/8_Learning_Pathway.py`)**: 3-tier roadmap (🟢 Beginner, 🟡 Intermediate, 🔴 Advanced) with direct educational links and interactive completion checkboxes.
-9. **✅ Progress Tracking (`pages/9_Progress_Tracking.py`)**: Cross-career progress cards, stacked completion bar charts, and step status checklists.
-10. **📄 Career Report (`pages/10_Career_Report.py`)**: Official downloadable PDF report generated in real-time from SQLite records using ReportLab.
-11. **🗄️ Dataset Information (`pages/11_Dataset_Information.py`)**: Overview of O*NET tables, skills explorer, and custom CSV upload feature.
-12. **ℹ️ About Project (`pages/12_About_Project.py`)**: System architecture, mathematical ML explanations, and complete technology stack.
-13. **🤖 AI Career Assistant (`pages/13_AI_Career_Assistant.py`)**: Intelligent, real-time AI guidance counselor with live student profile context, typewriter streaming animations, question chips, and floating accessibility on every page.
+| Page | Purpose |
+| :--- | :--- |
+| **`app.py` / `1_Dashboard.py`** | Home hub & Analytics Dashboard with live SQLite metrics and readiness index |
+| **`2_Registration.py`** | Student signup, email login, and 1-click Demo Profile (`Arjun Sharma`) |
+| **`3_Skill_Assessment.py`** | Interactive diagnostic MCQ quiz & proficiency ratings |
+| **`4_Learner_Profile.py`** | Radar, bar, and pie visualizations of tracked competencies |
+| **`5_Career_Recommendations.py`** | Top O*NET TF-IDF career matches with skill gap breakdowns |
+| **`6_Skill_Gap_Analysis.py`** | Competent, Low-Proficiency, and Missing skill tiers |
+| **`7_Career_Comparison.py`** | Side-by-side comparison of target careers |
+| **`8_Learning_Pathway.py`** | Beginner / Intermediate / Advanced roadmaps with verified links |
+| **`9_Progress_Tracking.py`** | Topic completion accounting persisted in SQLite |
+| **`10_Career_Report.py`** | Exportable official PDF career dossier |
+| **`11_Dataset_Information.py`** | O*NET dataset explorer & custom CSV upload |
+| **`12_About_Project.py`** | System design & mathematical formulation overview |
+| **`13_AI_Career_Assistant.py`** | Context-aware Gemini / Built-in Local AI career chat |
+| **`14_AI_Resume_Builder.py`** | PDF resume parser, ATS scorer, and 3-template PDF generator |
+| **`15_AI_Mock_Interview.py`** | Role-based Technical/HR mock interviews with AI evaluation & history |
+| **`16_Live_Job_Opportunities.py`** | Live jobs & internships from Remotive, Arbeitnow, and The Muse |
+| **`17_AI_Voice_Assistant.py`** | Bilingual (English & Telugu) voice/text career Q&A with spoken audio |
+| **`18_AI_Career_Prediction.py`** | Career predictions, readiness radar charts & 4-stage roadmap sync |
 
 ---
 
 ## 8. Live Demonstration Guide
 
-### Quick Demonstration Steps for College Guide:
-
-1. **Launch the application**:
-   ```bash
-   streamlit run app.py
-   ```
-2. **Step 1 - Instant Demo Login**:
-   - On the Home Dashboard or Registration page, click **"⚡ Load Demo Profile (Arjun Sharma)"**.
-   - Notice the dashboard instantly updates with live metrics from SQLite: 8 Skills Assessed, 8 Tracked Skills, Top Career Match: Data Analyst (68.2%), and 0% Pathway Completion.
-3. **Step 2 - Interactive MCQ Quiz**:
-   - Navigate to **Skill Assessment**.
-   - Show the interactive diagnostic test covering Python, Java, SQL, ML, and Soft Skills.
-   - Submit answers and show how the profile and radar chart update immediately.
-4. **Step 3 - ML Career Recommendations**:
-   - Navigate to **Career Recommendations**.
-   - Point out the Top 5 careers, dynamic match percentages, matching skills, missing skills, and the **transparent recommendation rationale**.
-5. **Step 4 - 3-Tier Skill Gap Diagnosis**:
-   - Navigate to **Skill Gap Analysis**.
-   - Show how skills are classified into Competent (>=3.0), Low-Proficiency (<3.0), and Missing.
-   - Point out the cross-career priority skills chart.
-6. **Step 5 - Side-by-Side Career Comparison**:
-   - Navigate to **Career Comparison**.
-   - Select 3 careers (e.g., Data Analyst, Data Scientist, Software Developer) and highlight the Best-Fit verdict and requirements matrix.
-7. **Step 6 - 3-Tier Learning Pathway & Progress Tracking**:
-   - Navigate to **Learning Pathway**.
-   - Show the 🟢 Beginner, 🟡 Intermediate, and 🔴 Advanced roadmap steps.
-   - Check off a topic (e.g. "Excel for Data Analysis").
-   - Switch to **Progress Tracking** to show that completion percentage increased in SQLite.
-8. **Step 7 - Download Official PDF Report**:
-   - Navigate to **Career Report**.
-   - Click **"📥 Download Career Report (PDF)"**.
-   - Open the generated PDF to showcase student details, assessment scores, recommendations, skill gaps, and roadmap.
+1. Start the app (`streamlit run app.py`) and click **"⚡ Load Demo Profile (Arjun Sharma)"** in the sidebar.
+2. Explore core pages (**Skill Assessment**, **Career Recommendations**, **Skill Gap Analysis**, **Learning Pathway**, **Career Report PDF**).
+3. Showcase the **Advanced AI Career Suite**:
+   - **AI Resume Builder & ATS**: Upload a resume PDF for ATS scoring, or fill/customize details and download a **Modern Tech / Executive Classic / Minimalist Creative** PDF.
+   - **AI Mock Interview**: Start a Mixed Technical + HR interview for `Data Scientist`, submit an answer, inspect per-question AI feedback & final score chart.
+   - **Live Job Opportunities**: Filter real listings by keyword, job type (`Internship / Fresher`, `Remote`, `Full-time`), and minimum skill match %.
+   - **AI Voice Assistant**: Switch between **English** and **Telugu (`తెలుగు`)**, ask by mic or text, and listen to spoken responses.
+   - **Career Prediction Hub**: Predict top-3 roles, inspect the 4-dimension readiness radar chart, generate a 4-stage roadmap, and click **Save to Learning Pathway**.
 
 ---
 
 ## 9. Installation & Local Execution
 
-### Prerequisites
-- Python 3.9, 3.10, or 3.11 installed.
-- Git installed.
-
-### Step-by-Step Commands:
-
 ```bash
-# 1. Clone the repository:
+# 1. Clone the repository
 git clone https://github.com/gopichand491/mobile-computing-project.git
 cd mobile-computing-project
 
-# 2. Install all dependencies:
+# 2. Install dependencies
 pip install -r requirements.txt
 
-# 3. Launch the Streamlit application:
+# 3. (Optional) Configure local Gemini API key for live cloud AI
+# Create .streamlit/secrets.toml (gitignored):
+# GEMINI_API_KEY = "AIzaSy..."
+
+# 4. Run the Streamlit app
 streamlit run app.py
 ```
 
-The application will open in your default browser at: `http://localhost:8501`.
+Open `http://localhost:8501` in your browser. Without a Gemini API key, all modules operate seamlessly using SkillMatch's Built-in Local AI & deterministic engines.
 
 ---
 
-## 10. Streamlit Community Cloud Deployment
+## 10. Streamlit Community Cloud Deployment & Secrets Setup
 
-This project is pre-configured for 1-click deployment on **Streamlit Community Cloud**:
-
-### Deployment Steps:
-1. Navigate to [share.streamlit.io](https://share.streamlit.io/) and log in with your GitHub account (`gopichand491`).
-2. Click **"New app"**.
-3. Configure the deployment settings:
+1. Go to [share.streamlit.io](https://share.streamlit.io/) and click **"New app"**.
+2. Configure deployment settings:
    - **Repository:** `gopichand491/mobile-computing-project`
    - **Branch:** `main`
    - **Main file path:** `app.py`
-4. Click **"Deploy!"**.
-5. Streamlit Community Cloud will automatically build dependencies from `requirements.txt` and launch the live web application.
+3. Add your Gemini API key securely (**never** commit secrets to Git):
+   - Open your deployed app's **Settings (`⋮` or Manage app) → Secrets**.
+   - Paste:
+     ```toml
+     GEMINI_API_KEY = "YOUR_GOOGLE_AI_STUDIO_GEMINI_API_KEY"
+     ```
+   - Click **Save** and reboot/rerun the app if prompted.
+4. `SkillMatch` automatically reads `st.secrets["GEMINI_API_KEY"]` across the AI Career Assistant, Resume Analyzer, Mock Interviewer, Voice Assistant, and Career Prediction Hub, while `.gitignore` excludes `.streamlit/secrets.toml`, `.env`, and `*.db`.
 
 ---
 
 ## 11. Testing & Verification
 
-Execute the comprehensive automated test suite with pytest:
+Run the complete test suite and end-to-end feature verifier:
 
 ```bash
 python -m pytest tests/ -v
+python tests/verify_features.py
 ```
 
-### Test Results Summary:
-- **`tests/test_ai_chatbot.py`**: 7 tests passed (API credentials lookup, session override, student context compilation, prompt engineering, streaming generator, missing key exception)
-- **`tests/test_database.py`**: 6 tests passed (validation, creation, retrieval, case-insensitive login, skill upsert, duplicate email handling)
-- **`tests/test_preprocessing.py`**: 11 tests passed (O*NET schema, column completeness, lowercase normalization, feature encoding)
-- **`tests/test_recommendation.py`**: 9 tests passed (cosine similarity ranking, category filtering, empty skill handling, diversity evaluation)
-- **`tests/test_workflow_and_report.py`**: 7 tests passed (MCQ quiz grading, 3-tier roadmap generation, SQLite progress tracking, ReportLab PDF generation, dynamic roadmap generation for any O*NET career, persistence across reconnect, XML character escaping)
-- **Total: 40 passed in ~5 seconds (100% pass rate)**.
+### Automated Test Suites (131 tests across 10 files)
+- `tests/test_ai_chatbot.py` (11 tests): Credential lookup, context building, prompt creation, streaming, Local AI intents, API error fallback
+- `tests/test_career_prediction.py` (30 tests): Readiness dimensions, 1–5 & 0–100 score normalization, O*NET integration, 4-stage roadmaps, Learning Pathway sync
+- `tests/test_database.py` (6 tests): Student CRUD, validation, email login, skill persistence
+- `tests/test_job_opportunities.py` (27 tests): Text/skill matching, job type inference, eligibility labels, cache clearing, mocked API filters, zero-fabrication guarantee
+- `tests/test_mock_interview.py` (9 tests): Technical/HR/Mixed question generation, answer evaluation, Gemini mocks, SQLite history persistence
+- `tests/test_preprocessing.py` (11 tests): Dataset integrity, O*NET schema, skill normalization, TF-IDF encoder
+- `tests/test_recommendation.py` (9 tests): Cosine similarity ranking, gap detection, filters, diversity metrics
+- `tests/test_resume_engine.py` (5 tests): All 3 ReportLab PDF templates, `pypdf` round-trip extraction, ATS scoring, Gemini mock, SQLite history
+- `tests/test_voice_assistant.py` (16 tests): English/Telugu config, markdown TTS cleaning, Gemini transcription mock, Local AI fallback, SQLite history
+- `tests/test_workflow_and_report.py` (7 tests): Quiz grading sync, 3-tier roadmaps, progress tracking, ReportLab PDF export
