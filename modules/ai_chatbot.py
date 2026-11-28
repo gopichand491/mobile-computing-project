@@ -540,8 +540,8 @@ def call_gemini_api(api_key: str, messages: List[Dict[str, str]], system_prompt:
     Tries gemini-1.5-flash first, followed by gemini-2.0-flash, gemini-1.5-pro, and gemini-1.0-pro.
     Properly classifies and raises specific GeminiApiExceptions for clean upstream handling.
     """
-    # Supported Google Gemini models in order of performance and availability
-    models = ["gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.0-pro"]
+    # Supported Google Gemini models in order of preference
+    models = ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"]
 
     contents = []
     for m in messages:
@@ -563,12 +563,15 @@ def call_gemini_api(api_key: str, messages: List[Dict[str, str]], system_prompt:
         }
     }
 
-    headers = {"Content-Type": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        "X-goog-api-key": api_key,
+    }
     last_status = None
     last_err_text = ""
 
     for model_name in models:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
         try:
             resp = requests.post(url, headers=headers, json=payload, timeout=20)
             last_status = resp.status_code

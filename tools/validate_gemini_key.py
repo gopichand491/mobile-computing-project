@@ -60,15 +60,18 @@ def validate_gemini_key(api_key: str, save_on_success: bool = False):
     masked = api_key[:7] + "..." + api_key[-4:] if len(api_key) > 12 else "***"
     print(f"🔑 Testing API Key: {masked}")
 
-    models_to_test = ["gemini-1.5-flash", "gemini-2.0-flash"]
-    headers = {"Content-Type": "application/json"}
+    models_to_test = ["gemini-2.0-flash", "gemini-1.5-flash"]
+    headers = {
+        "Content-Type": "application/json",
+        "X-goog-api-key": api_key,
+    }
     payload = {
         "contents": [{"parts": [{"text": "Reply in exactly 5 words: Gemini AI connection is working."}]}],
         "generationConfig": {"maxOutputTokens": 30, "temperature": 0.2}
     }
 
     for model_name in models_to_test:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
         try:
             print(f"📡 Probing Google AI Studio endpoint ({model_name})...")
             resp = requests.post(url, headers=headers, json=payload, timeout=15)
