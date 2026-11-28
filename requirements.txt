@@ -9,4 +9,5 @@ xlrd>=2.0.1
 reportlab>=4.0.0
 pypdf>=4.0.0
 gTTS>=2.5.0
+SpeechRecognition>=3.10.0
 pytest>=7.4.0

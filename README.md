@@ -49,10 +49,10 @@
    - Fetches real-time public job openings (internships, fresher, remote, full-time, part-time) from verified public APIs: **Remotive**, **Arbeitnow**, and **The Muse**.
    - Transparently computes skill-match percentages, matched/missing skill badges, eligibility labels, and direct application links (**zero fabricated/dummy listings**).
 10. **🎙️ AI Voice Assistant (`pages/17_AI_Voice_Assistant.py`)**:
-    - Supports **English** and **Telugu (`తెలుగు`)** career Q&A using microphone audio capture (`st.audio_input`), Gemini multimodal transcription, and browser dictation helpers.
-    - Generates personalized answers using student profile context and speaks responses via `gTTS` MP3 synthesis (with browser `SpeechSynthesis` fallback), saving interactions in SQLite.
+    - Supports **English** and **Telugu (`తెలుగు`)** career Q&A using 16 kHz microphone capture (`st.audio_input`), dual STT (Gemini multimodal + zero-key `SpeechRecognition` `en-IN`/`te-IN`), and browser dictation helpers.
+    - Maintains multi-turn conversation context using the student's SQLite profile and speaks responses via `gTTS` MP3 synthesis with Auto-Play, Play/Replay, Stop, and Download controls (plus browser `SpeechSynthesis` fallback).
 11. **🔮 AI Career Prediction & Skill Gap Hub (`pages/18_AI_Career_Prediction.py`)**:
-    - Combines student education, interests, registered skills, diagnostic scores, learning progress, and Scikit-learn TF-IDF similarity across 60+ occupational roles.
+    - Combines student education, interests, registered skills, diagnostic scores, learning progress, and Scikit-learn TF-IDF similarity across curated & O*NET roles.
     - Displays top-3 predicted careers, multi-dimensional readiness radar charts, critical missing-skill breakdowns, AI explanations, and 4-stage personalized roadmaps with 1-click sync to **Learning Pathway**.
 
 ---
@@ -67,7 +67,7 @@ Graduating engineering students frequently lack clarity on which career trajecto
 | Feature | Traditional Portals | SkillMatch Platform |
 | :--- | :--- | :--- |
 | **Personalization** | Static questionnaires | TF-IDF + Cosine Similarity + Multi-dimensional Career Prediction |
-| **Dataset** | Hardcoded / opaque | Standardized U.S. DOL O*NET occupational dataset (60+ careers) |
+| **Dataset** | Hardcoded / opaque | Standardized U.S. DOL O*NET occupational dataset (53+ careers) |
 | **Competency Diagnosis** | Binary yes/no | 3-Tier Diagnosis + Radar Readiness Breakdown |
 | **Resume & ATS** | Manual templates only | PDF extraction (`pypdf`), Gemini ATS scoring & 3 PDF templates |
 | **Interview Practice** | Static question lists | Interactive Gemini-evaluated Technical/HR mock interviews |
@@ -82,7 +82,7 @@ Graduating engineering students frequently lack clarity on which career trajecto
 - **Programming Language**: Python 3.9+
 - **Web Frontend**: Streamlit (`>=1.40.0`, responsive dark-navy & neon glassmorphism UI for desktop & mobile)
 - **Cloud Reasoning & Speech**: Google Gemini REST API (`gemini-flash-lite-latest`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-flash-latest` via `X-goog-api-key` header) + Built-in Local AI fallback
-- **Voice Synthesis**: `gTTS` (`>=2.5.0`, English & Telugu MP3 synthesis) + Web Speech API helpers
+- **Voice Recognition & Synthesis**: `SpeechRecognition` (`>=3.10.0`, zero-key `en-IN` / `te-IN` fallback) + Gemini Multimodal STT + `gTTS` (`>=2.5.0`, English & Telugu MP3 synthesis) + Web Speech API helpers
 - **Data Processing & ML**: Pandas, NumPy, Scikit-learn (`TfidfVectorizer`, `cosine_similarity`)
 - **Data Visualizations**: Plotly Graph Objects & Plotly Express
 - **Database**: SQLite3 (WAL mode, foreign key enforcement, connection pooling)
@@ -96,7 +96,7 @@ Graduating engineering students frequently lack clarity on which career trajecto
 - **Primary Source**: O*NET Online Occupational Information Network (U.S. Department of Labor / Employment & Training Administration)
 - **URL**: https://www.onetcenter.org/database.html
 - **License**: Public Domain (U.S. Government Open Data)
-- **Processed File**: `data/processed/cleaned_career_skills.csv` (60 curated career profiles spanning 7 domains: Technology & IT, Data Science & Analytics, Business & Management, Healthcare, Engineering, Creative & Design, Education)
+- **Processed File**: `data/processed/cleaned_career_skills.csv` (53 curated career profiles spanning 7 domains: Technology & IT, Data Science & Analytics, Business & Management, Healthcare, Engineering, Creative & Design, Education)
 - **Live Job APIs**: Public endpoints of [Remotive](https://remotive.com/api/remote-jobs), [Arbeitnow](https://www.arbeitnow.com/api/job-board-api), and [The Muse](https://www.themuse.com/api/public/jobs) (no fake/hardcoded fallback jobs).
 - **Custom Dataset Upload**: Supported under Page 11 (`Dataset Information`).
 
@@ -181,7 +181,7 @@ SkillMatch/
 ├── tools/
 │   └── validate_gemini_key.py          # Diagnostic tool for verifying Gemini API keys
 │
-└── tests/                              # 10 automated pytest suites (131 tests) + verify_features.py
+└── tests/                              # 10 automated pytest suites (132 tests) + verify_features.py
 ```
 
 ---
@@ -273,7 +273,7 @@ python -m pytest tests/ -v
 python tests/verify_features.py
 ```
 
-### Automated Test Suites (131 tests across 10 files)
+### Automated Test Suites (132 tests across 10 files)
 - `tests/test_ai_chatbot.py` (11 tests): Credential lookup, context building, prompt creation, streaming, Local AI intents, API error fallback
 - `tests/test_career_prediction.py` (30 tests): Readiness dimensions, 1–5 & 0–100 score normalization, O*NET integration, 4-stage roadmaps, Learning Pathway sync
 - `tests/test_database.py` (6 tests): Student CRUD, validation, email login, skill persistence
@@ -282,5 +282,5 @@ python tests/verify_features.py
 - `tests/test_preprocessing.py` (11 tests): Dataset integrity, O*NET schema, skill normalization, TF-IDF encoder
 - `tests/test_recommendation.py` (9 tests): Cosine similarity ranking, gap detection, filters, diversity metrics
 - `tests/test_resume_engine.py` (5 tests): All 3 ReportLab PDF templates, `pypdf` round-trip extraction, ATS scoring, Gemini mock, SQLite history
-- `tests/test_voice_assistant.py` (16 tests): English/Telugu config, markdown TTS cleaning, Gemini transcription mock, Local AI fallback, SQLite history
+- `tests/test_voice_assistant.py` (17 tests): English/Telugu STT/TTS, PCM16 WAV normalization, SpeechRecognition fallback, multi-turn history, Telugu Local AI, SQLite history
 - `tests/test_workflow_and_report.py` (7 tests): Quiz grading sync, 3-tier roadmaps, progress tracking, ReportLab PDF export
