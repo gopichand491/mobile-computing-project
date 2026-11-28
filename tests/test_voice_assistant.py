@@ -2,10 +2,11 @@
 Tests for Module 4 – AI Voice Assistant
 Covers:
   - Language support (English & Telugu)
-  - WAV format validation & normalization to 16-bit PCM WAV (float32 -> int16)
-  - Dual STT pipeline: Gemini multimodal mock & SpeechRecognition fallback mock + non-silent errors
+  - Audio telemetry inspection (format, sample rate, duration, size, silent detection)
+  - WAV normalization & low-gain boost to 16-bit PCM WAV (float32 -> int16, multi-channel -> mono)
+  - Dual STT pipeline: Gemini multimodal mock & SpeechRecognition fallback + non-silent errors
   - Multi-turn context injection & Telugu/English Local + Gemini AI chat + API error reporting
-  - gTTS audio synthesis validation & clean markdown stripping
+  - gTTS spoken digest & audio synthesis validation
   - SQLite persistence of voice interactions
 """
 
@@ -24,9 +25,11 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 from modules.voice_assistant import (
     SUPPORTED_LANGUAGES,
+    _build_spoken_digest,
     _clean_for_tts,
     _detect_mime_type,
     get_voice_history,
+    inspect_audio_bytes,
     normalize_wav_to_pcm16,
     synthesize_speech,
     synthesize_speech_detailed,
@@ -70,10 +73,11 @@ def _make_temp_db():
     return db_path
 
 
-def _make_pcm16_wav_bytes(duration_sec: float = 0.25, rate: int = 16000) -> bytes:
-    """Create valid 16-bit PCM WAV bytes for offline testing."""
+def _make_pcm16_wav_bytes(duration_sec: float = 0.5, rate: int = 16000, amp: int = 8000) -> bytes:
+    """Create valid 16-bit PCM WAV bytes (audible sine wave by default) for testing."""
     buf = io.BytesIO()
-    samples = (np.zeros(int(rate * duration_sec), dtype=np.int16)).tobytes()
+    t = np.linspace(0, duration_sec, int(rate * duration_sec), endpoint=False)
+    samples = (amp * np.sin(2 * np.pi * 440 * t)).astype(np.int16).tobytes()
     with wave.open(buf, "wb") as wf:
         wf.setnchannels(1)
         wf.setsampwidth(2)
@@ -93,28 +97,36 @@ class TestSupportedLanguages(unittest.TestCase):
 
 
 class TestAudioValidationAndNormalization(unittest.TestCase):
-    def test_detects_wav_mime(self):
-        wav_b = _make_pcm16_wav_bytes()
-        self.assertEqual(_detect_mime_type(wav_b, "audio/ogg"), "audio/wav")
+    def test_inspect_audio_reports_full_telemetry(self):
+        wav_b = _make_pcm16_wav_bytes(duration_sec=1.0, rate=16000, amp=6000)
+        tel = inspect_audio_bytes(wav_b)
+        self.assertTrue(tel["valid"])
+        self.assertEqual(tel["mime_type"], "audio/wav")
+        self.assertEqual(tel["sample_rate"], 16000)
+        self.assertEqual(tel["channels"], 1)
+        self.assertEqual(tel["bit_depth"], 16)
+        self.assertAlmostEqual(tel["duration_sec"], 1.0, places=1)
+        self.assertGreater(tel["peak"], 5000)
+        self.assertFalse(tel["is_silent"])
 
-    def test_normalizes_pcm16_wav_cleanly(self):
-        wav_b = _make_pcm16_wav_bytes()
-        out, err = normalize_wav_to_pcm16(wav_b)
-        self.assertEqual(err, "")
-        self.assertIsNotNone(out)
-        with wave.open(io.BytesIO(out), "rb") as wf:
-            self.assertEqual(wf.getsampwidth(), 2)
-            self.assertGreater(wf.getnframes(), 0)
+    def test_detects_silent_recording(self):
+        silent_wav = _make_pcm16_wav_bytes(duration_sec=0.5, amp=0)
+        tel = inspect_audio_bytes(silent_wav)
+        self.assertTrue(tel["valid"])
+        self.assertTrue(tel["is_silent"])
 
-    def test_normalizes_float32_wav_to_pcm16(self):
+    def test_normalizes_float32_wav_and_boosts_quiet_gain(self):
         from scipy.io import wavfile
         buf = io.BytesIO()
-        arr = np.linspace(-0.5, 0.5, 4000, dtype=np.float32)
+        t = np.linspace(0, 0.25, 4000, endpoint=False)
+        arr = (0.02 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
         wavfile.write(buf, 16000, arr)
-        out, err = normalize_wav_to_pcm16(buf.getvalue())
+        out, err = normalize_wav_to_pcm16(buf.getvalue(), normalize_gain=True)
         self.assertEqual(err, "")
         with wave.open(io.BytesIO(out), "rb") as wf:
             self.assertEqual(wf.getsampwidth(), 2)
+            pcm = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16)
+            self.assertGreater(int(np.max(np.abs(pcm))), 3000)
 
     def test_rejects_empty_audio_with_clear_error(self):
         out, err = normalize_wav_to_pcm16(b"")
@@ -133,12 +145,24 @@ class TestSynthesizeSpeech(unittest.TestCase):
         self.assertFalse(res["valid"])
         self.assertTrue(len(res["error"]) > 0)
 
+    def test_spoken_digest_bounds_length(self):
+        long_txt = "Sentence one about Python. " * 40
+        digest = _build_spoken_digest(long_txt, max_chars=250)
+        self.assertLessEqual(len(digest), 250)
+        self.assertTrue(digest.endswith("."))
+
 
 class TestSpeechToTextPipeline(unittest.TestCase):
     def test_empty_audio_never_silent(self):
         res = transcribe_audio(b"tiny")
         self.assertEqual(res["text"], "")
         self.assertTrue(len(res["error"]) > 10)
+
+    def test_silent_wav_returns_meaningful_warning(self):
+        silent_wav = _make_pcm16_wav_bytes(duration_sec=1.0, amp=0)
+        res = transcribe_audio(silent_wav, api_key="", language="English")
+        self.assertEqual(res["text"], "")
+        self.assertIn("silent", res["error"].lower())
 
     @patch("modules.voice_assistant.requests.post")
     def test_transcribe_audio_gemini_mock(self, mock_post):
@@ -150,6 +174,16 @@ class TestSpeechToTextPipeline(unittest.TestCase):
         mock_post.return_value = mock_resp
         out = transcribe_audio_gemini(_make_pcm16_wav_bytes(), api_key="AIzaSyFakeKeyForUnitTesting1234567890")
         self.assertEqual(out, "What careers fit Python?")
+
+    @patch("modules.voice_assistant.requests.post")
+    def test_gemini_400_model_error_cascades_to_next_model(self, mock_post):
+        bad = MagicMock(status_code=400, text='{"error":{"message":"Invalid media type for this model"}}')
+        bad.json.return_value = {"error": {"message": "Invalid media type for this model"}}
+        good = MagicMock(status_code=200)
+        good.json.return_value = {"candidates": [{"content": {"parts": [{"text": "Recovered transcript"}]}}]}
+        mock_post.side_effect = [bad, good]
+        out = transcribe_audio_gemini(_make_pcm16_wav_bytes(), api_key="AIzaSyFakeKeyForUnitTesting1234567890")
+        self.assertEqual(out, "Recovered transcript")
 
     @patch("modules.voice_assistant._transcribe_with_speech_recognition", return_value=("నాకు ఏ కెరీర్ బాగుంటుంది", ""))
     def test_falls_back_to_speech_recognition_without_gemini_key(self, mock_sr):
@@ -171,13 +205,14 @@ class TestVoiceChatContextAndFallbacks(unittest.TestCase):
 
     def test_english_local_fallback_works(self):
         res = voice_chat(
-            transcript="What skills do I need for data science?",
+            transcript="What skills do I need for Data Scientist?",
             student_id=1,
             language="English",
             api_key="",
             db_path=self.db_path,
         )
         self.assertEqual(res["source"], "local")
+        self.assertIn("Data Scientist", res["response_text"])
         self.assertGreater(len(res["response_text"]), 20)
         self.assertIn("ai_error", res)
         self.assertIn("tts_error", res)

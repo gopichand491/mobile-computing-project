@@ -181,7 +181,7 @@ SkillMatch/
 ├── tools/
 │   └── validate_gemini_key.py          # Diagnostic tool for verifying Gemini API keys
 │
-└── tests/                              # 10 automated pytest suites (132 tests) + verify_features.py
+└── tests/                              # 10 automated pytest suites (135 tests) + verify_features.py
 ```
 
 ---
@@ -273,7 +273,7 @@ python -m pytest tests/ -v
 python tests/verify_features.py
 ```
 
-### Automated Test Suites (132 tests across 10 files)
+### Automated Test Suites (135 tests across 10 files)
 - `tests/test_ai_chatbot.py` (11 tests): Credential lookup, context building, prompt creation, streaming, Local AI intents, API error fallback
 - `tests/test_career_prediction.py` (30 tests): Readiness dimensions, 1–5 & 0–100 score normalization, O*NET integration, 4-stage roadmaps, Learning Pathway sync
 - `tests/test_database.py` (6 tests): Student CRUD, validation, email login, skill persistence
@@ -282,5 +282,5 @@ python tests/verify_features.py
 - `tests/test_preprocessing.py` (11 tests): Dataset integrity, O*NET schema, skill normalization, TF-IDF encoder
 - `tests/test_recommendation.py` (9 tests): Cosine similarity ranking, gap detection, filters, diversity metrics
 - `tests/test_resume_engine.py` (5 tests): All 3 ReportLab PDF templates, `pypdf` round-trip extraction, ATS scoring, Gemini mock, SQLite history
-- `tests/test_voice_assistant.py` (17 tests): English/Telugu STT/TTS, PCM16 WAV normalization, SpeechRecognition fallback, multi-turn history, Telugu Local AI, SQLite history
+- `tests/test_voice_assistant.py` (20 tests): English/Telugu STT/TTS, audio telemetry, PCM16 WAV normalization & gain boost, SpeechRecognition fallback, multi-turn history, Telugu Local AI, SQLite history
 - `tests/test_workflow_and_report.py` (7 tests): Quiz grading sync, 3-tier roadmaps, progress tracking, ReportLab PDF export

@@ -1,13 +1,15 @@
 """
 SkillMatch – Page 17: AI Voice Assistant
 Full-featured bilingual (English & Telugu / తెలుగు) voice career assistant:
-  - 16 kHz PCM microphone recording (`st.audio_input`) with format validation
+  - Microphone recording (`st.audio_input`, 16 kHz PCM WAV) + audio file upload fallback
+  - Real-time audio telemetry verification (format, sample rate, channels, duration, size, peak/RMS)
   - Dual Speech-to-Text: Gemini multimodal audio + SpeechRecognition fallback (en-IN / te-IN)
   - Multi-turn context-aware AI career mentoring integrated with student's SQLite profile
-  - gTTS MP3 audio responses with Auto-Play, Replay, Stop, Download & browser TTS fallback
+  - Fast gTTS MP3 audio responses with Auto-Play, Record/Stop/Process/Replay & Stop controls
   - Recognized speech verification box, browser live dictation helper & SQLite history
 """
 
+import base64
 import hashlib
 import html
 import json
@@ -38,6 +40,7 @@ from modules.student_registration import get_student_by_id, get_student_skills
 from modules.voice_assistant import (
     SUPPORTED_LANGUAGES,
     get_voice_history,
+    inspect_audio_bytes,
     synthesize_speech_detailed,
     transcribe_audio,
     voice_chat,
@@ -47,9 +50,14 @@ from modules.voice_assistant import (
 for k, default in [
     ("voice_chat_history", []),
     ("voice_recognized_text", ""),
+    ("voice_input_ver", 0),
     ("voice_stt_engine", ""),
     ("voice_stt_error", ""),
     ("voice_last_audio_hash", ""),
+    ("voice_last_telemetry", None),
+    ("voice_last_rec_bytes", b""),
+    ("voice_last_rec_mime", "audio/wav"),
+    ("voice_show_rec_replay", False),
     ("voice_audio_active", False),
     ("voice_audio_nonce", 0),
 ]:
@@ -81,24 +89,24 @@ with st.sidebar:
         key="voice_lang_select",
     )
     auto_submit_mic = st.checkbox(
-        "⚡ Auto-Ask After Recording",
+        "⚡ Auto-Process & Ask After Recording",
         value=True,
-        help="Automatically ask the AI right after speech recognition finishes. Uncheck to verify/edit recognized text first.",
+        help="Automatically transcribe and ask the AI when you stop recording. Uncheck to review/edit recognized text before asking.",
     )
     voice_mode = st.checkbox(
-        "🔊 Voice Response (Auto-Play)",
+        "🔊 Auto-Play Spoken Response",
         value=True,
-        help="Automatically speak AI answers using Telugu/English voice audio.",
+        help="Automatically speak AI answers using Telugu/English MP3 audio.",
     )
 
     st.markdown("---")
     if gemini_key:
-        st.success("🟢 Gemini Live AI & Audio STT Active")
+        st.success("🟢 Gemini Live STT & AI Active")
     else:
-        st.info("⚡ Free Speech Recognition + Built-in Local AI + gTTS Voice Active")
+        st.info("⚡ Free Speech Recognition + Built-in AI Active (Add Gemini Key below for Gemini STT & Gemini Career Chat)")
 
-    with st.expander("⚙️ Configure Gemini API Key (Optional)", expanded=False):
-        st.caption("For Gemini multimodal Telugu/English voice understanding & cloud reasoning:")
+    with st.expander("⚙️ Configure Gemini API Key", expanded=not bool(gemini_key)):
+        st.caption("Required for Gemini multimodal Telugu/English Speech-to-Text & Gemini AI reasoning:")
         new_key = st.text_input(
             "Gemini API Key",
             type="password",
@@ -139,7 +147,7 @@ with st.sidebar:
         if student_skills:
             st.caption(f"🧰 Skills: {', '.join(student_skills[:5])}{'…' if len(student_skills) > 5 else ''}")
     else:
-        st.warning("Log in via Registration or Demo button on Home to save history & get full personalization.")
+        st.warning("Log in via Registration or Demo button on Home to save history & personalize advice.")
         if st.button("📝 Registration / Demo Login", key="voice_goto_reg", width="stretch"):
             st.switch_page("pages/2_Registration.py")
 
@@ -147,7 +155,7 @@ lang_code = SUPPORTED_LANGUAGES.get(language, "en")
 is_telugu = lang_code == "te"
 speech_locale = "te-IN" if is_telugu else "en-IN"
 
-# ── Top Language & Mode Status Banner ─────────────────────────────────────────
+# ── Top Language & Mic Permission Notice ──────────────────────────────────────
 st.markdown(f"""
 <div class="glass-card" style="padding:0.95rem 1.3rem; border-left:4px solid #00D4FF; margin-bottom:1rem;
      display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
@@ -156,19 +164,26 @@ st.markdown(f"""
             🌐 Active Mode: {"Telugu (తెలుగు)" if is_telugu else "English"}
         </span>
         <span style="color:#B0C4DE; font-size:0.85rem; margin-left:10px;">
-            {"మీరు తెలుగులో మాట్లాడవచ్చు లేదా టైప్ చేయవచ్చు — AI తెలుగులో జవాబిచ్చి వినిపిస్తుంది." if is_telugu else "Tap the mic to speak, verify recognized text, and hear spoken AI career guidance."}
+            {"1. Mic క్లిక్ చేయండి (Record) → 2. తెలుగులో మాట్లాడండి → 3. Stop నొక్కండి → ఆటోమేటిక్‌గా జవాబు వినిపిస్తుంది." if is_telugu else "1. Click Mic (Record) → 2. Speak clearly → 3. Click Stop → Speech is transcribed, answered & spoken automatically."}
         </span>
     </div>
     <div>
         <span style="background:rgba(0,245,212,0.12); color:#00F5D4; border:1px solid rgba(0,245,212,0.3);
               padding:3px 10px; border-radius:14px; font-size:0.78rem; font-weight:700;">
-            {"🟢 Gemini Live AI" if gemini_key else "⚡ Built-in AI + Free STT"}
+            {"🟢 Gemini Live STT + AI" if gemini_key else "⚡ Free STT + Built-in AI"}
         </span>
     </div>
 </div>
 """, unsafe_allow_html=True)
 
-# ── Helper to run a question turn ─────────────────────────────────────────────
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+def _audio_data_uri(raw_bytes: bytes, mime_type: str = "audio/mp3") -> str:
+    """Encode audio bytes as a data URI so st.audio plays cleanly without /media/ ASGI range issues."""
+    b64 = base64.b64encode(raw_bytes).decode("ascii")
+    return f"data:{mime_type};base64,{b64}"
+
+
 def _submit_voice_question(question_text: str, stt_label: str = "Typed / Prompt") -> None:
     """Run AI response + TTS generation, update multi-turn session history & audio state."""
     history_payload = [
@@ -205,80 +220,62 @@ def _submit_voice_question(question_text: str, stt_label: str = "Typed / Prompt"
     st.session_state["voice_audio_nonce"] += 1
 
 
+def _process_recorded_audio(raw_bytes: bytes, mime_type: str, ask_immediately: bool) -> None:
+    """Inspect telemetry, run STT, update session text state, and optionally submit to AI."""
+    telemetry = inspect_audio_bytes(raw_bytes, declared_mime=mime_type)
+    st.session_state["voice_last_telemetry"] = telemetry
+    st.session_state["voice_last_rec_bytes"] = raw_bytes
+    st.session_state["voice_last_rec_mime"] = telemetry.get("mime_type", mime_type)
+
+    stt_res = transcribe_audio(
+        audio_bytes=raw_bytes,
+        mime_type=mime_type,
+        api_key=gemini_key,
+        language=language,
+    )
+    if stt_res["text"]:
+        st.session_state["voice_recognized_text"] = stt_res["text"]
+        st.session_state["voice_input_ver"] += 1
+        st.session_state["voice_stt_engine"] = stt_res["engine"]
+        st.session_state["voice_stt_error"] = ""
+        if ask_immediately:
+            _submit_voice_question(stt_res["text"], stt_label=stt_res["engine"])
+    else:
+        st.session_state["voice_stt_engine"] = ""
+        st.session_state["voice_stt_error"] = stt_res["error"]
+
+
 # ── Main Tabs ─────────────────────────────────────────────────────────────────
 tab_live, tab_sqlite_hist = st.tabs(["🎙️ Voice Assistant", "📜 Saved History (SQLite)"])
 
 with tab_live:
-    # 1. Voice Input Section
-    col_mic, col_dict = st.columns(2)
+    col_mic, col_dict = st.columns([1.3, 1.0])
 
     with col_mic:
-        st.markdown("#### 🎤 1. Speak Using Microphone")
-        st.caption("Allow browser microphone permission → Click mic to start → Click stop when finished.")
+        st.markdown("#### 🎤 1. Record / Stop Microphone")
         try:
             audio_file = st.audio_input(
-                "Record your voice question (English or తెలుగు)" if is_telugu else "Record your voice question",
+                "Tap Mic to Record · Speak · Tap Stop" if not is_telugu else "మైక్ నొక్కి మాట్లాడండి · పూర్తయ్యాక Stop నొక్కండి",
                 sample_rate=16000,
                 key="voice_mic_input",
             )
         except TypeError:
-            audio_file = st.audio_input("Record your voice question", key="voice_mic_input")
+            audio_file = st.audio_input("Tap Mic to Record · Speak · Tap Stop", key="voice_mic_input")
         except Exception as mic_err:
             audio_file = None
-            st.error(f"Microphone widget unavailable in this browser/environment: {mic_err}")
+            st.error(f"Microphone widget error: {mic_err}. Open via `http://localhost:8501` and allow mic permissions.")
 
-        if audio_file is not None:
-            audio_bytes = audio_file.getvalue() if hasattr(audio_file, "getvalue") else bytes(audio_file)
-            audio_hash = hashlib.sha256(audio_bytes).hexdigest()
-            declared_mime = getattr(audio_file, "type", "audio/wav") or "audio/wav"
-
-            st.caption(f"🟢 Recording ready ({len(audio_bytes):,} bytes, `{declared_mime}`)")
-
-            if audio_hash != st.session_state["voice_last_audio_hash"]:
-                st.session_state["voice_last_audio_hash"] = audio_hash
-                with st.status("🎧 Processing speech & transcribing…", expanded=True) as st_box:
-                    st.write(f"Checking audio format & normalizing to 16-bit PCM (`{language}`)…")
-                    stt_res = transcribe_audio(
-                        audio_bytes=audio_bytes,
-                        mime_type=declared_mime,
-                        api_key=gemini_key,
-                        language=language,
-                    )
-                    if stt_res["text"]:
-                        st.session_state["voice_recognized_text"] = stt_res["text"]
-                        st.session_state["voice_text_area"] = stt_res["text"]
-                        st.session_state["voice_stt_engine"] = stt_res["engine"]
-                        st.session_state["voice_stt_error"] = ""
-                        st.write(f"✅ Recognized via **{stt_res['engine']}**: “{stt_res['text']}”")
-                        st_box.update(label="✅ Speech recognized!", state="complete", expanded=False)
-
-                        if auto_submit_mic:
-                            with st.spinner("🤖 Generating personalized career guidance & voice audio…"):
-                                _submit_voice_question(stt_res["text"], stt_label=stt_res["engine"])
-                    else:
-                        st.session_state["voice_stt_engine"] = ""
-                        st.session_state["voice_stt_error"] = stt_res["error"]
-                        st_box.update(label="⚠️ Could not recognize speech", state="error", expanded=True)
-
-            elif st.button("🔄 Re-transcribe Current Recording", key="voice_retranscribe", width="stretch"):
-                with st.spinner("🔄 Re-running Speech-to-Text…"):
-                    stt_res = transcribe_audio(
-                        audio_bytes=audio_bytes,
-                        mime_type=declared_mime,
-                        api_key=gemini_key,
-                        language=language,
-                    )
-                if stt_res["text"]:
-                    st.session_state["voice_recognized_text"] = stt_res["text"]
-                    st.session_state["voice_text_area"] = stt_res["text"]
-                    st.session_state["voice_stt_engine"] = stt_res["engine"]
-                    st.session_state["voice_stt_error"] = ""
-                else:
-                    st.session_state["voice_stt_error"] = stt_res["error"]
+        with st.expander("📁 Optional: Upload Audio File (WAV / MP3 / OGG)", expanded=False):
+            uploaded_audio = st.file_uploader(
+                "Upload a recorded voice question",
+                type=["wav", "mp3", "ogg", "webm"],
+                key="voice_file_upload",
+            )
+        active_source = audio_file if audio_file is not None else uploaded_audio
 
     with col_dict:
         st.markdown("#### 🌐 Alternative: Live Browser Dictation")
-        st.caption(f"Live Chrome/Edge Web Speech API ({speech_locale}) — copies speech to paste below.")
+        st.caption(f"Optional desktop Chrome/Edge Web Speech API ({speech_locale}). Open on `localhost` or `https://` for mic permissions.")
         components.html(f"""
         <div style="background:rgba(10,22,40,0.75); border:1px solid rgba(0,212,255,0.25);
                     border-radius:10px; padding:12px; color:#E0ECF8; font-family:Inter,sans-serif;">
@@ -288,45 +285,107 @@ with tab_live:
                 🎙️ Live Dictate ({speech_locale})
             </button>
             <p id="dictOut" style="font-size:12px; color:#90CAF9; margin:8px 0 0 0; min-height:36px;">
-                Optional alternative if using desktop Chrome/Edge. Speak, then paste into the box below.
+                If mic permission fails, check your browser padlock icon → Site settings → Allow Microphone, or use localhost:8501.
             </p>
         </div>
         <script>
         function startDictation() {{
             const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
             const out = document.getElementById('dictOut');
+            if (!window.isSecureContext) {{
+                out.innerText = '⚠️ Browser blocked microphone on insecure HTTP origin. Open http://localhost:8501 or HTTPS.';
+                return;
+            }}
             if (!SR) {{
-                out.innerText = 'Web Speech API unsupported here. Use the microphone recorder on the left.';
+                out.innerText = 'Web Speech API unavailable here. Use the microphone recorder on the left.';
                 return;
             }}
             const recog = new SR();
             recog.lang = '{speech_locale}';
             recog.interimResults = false;
-            out.innerText = '🔴 Listening ({speech_locale})... Speak now.';
+            out.innerText = '🔴 Listening ({speech_locale})... Speak clearly now.';
             recog.onresult = function(e) {{
                 const text = e.results[0][0].transcript;
-                out.innerText = '✅ Recognized: "' + text + '" (copied to clipboard)';
+                out.innerText = '✅ Recognized: "' + text + '" (copied to clipboard — paste below)';
                 if (navigator.clipboard) navigator.clipboard.writeText(text).catch(()=>{{}});
             }};
             recog.onerror = function(e) {{
-                out.innerText = '⚠️ Browser mic error: ' + e.error + '. Try the recorder on the left.';
+                out.innerText = '⚠️ Microphone error: ' + e.error + '. Check site microphone permission & device.';
             }};
             recog.start();
         }}
         </script>
-        """, height=118)
+        """, height=130)
 
-    # Show Speech-to-Text verification or clear error banner
+    # Full-width Recording Processing, Telemetry, Replay & Explicit Process Controls
+    if active_source is not None:
+        raw_bytes = active_source.getvalue() if hasattr(active_source, "getvalue") else bytes(active_source)
+        audio_hash = hashlib.sha256(raw_bytes).hexdigest()
+        declared_mime = getattr(active_source, "type", "audio/wav") or "audio/wav"
+
+        if audio_hash != st.session_state["voice_last_audio_hash"]:
+            st.session_state["voice_last_audio_hash"] = audio_hash
+            with st.status("🎧 Processing recorded voice → Speech-to-Text → AI Response → Audio…", expanded=True) as st_box:
+                t_preview = inspect_audio_bytes(raw_bytes, declared_mime=declared_mime)
+                st.write(
+                    f"Captured: **{t_preview['mime_type']}** · **{t_preview['size_bytes']:,} bytes** · "
+                    f"**{t_preview['sample_rate']} Hz** · **{t_preview['duration_sec']}s** · Peak amplitude: **{t_preview['peak']}**"
+                )
+                _process_recorded_audio(raw_bytes, declared_mime, ask_immediately=auto_submit_mic)
+                if st.session_state["voice_recognized_text"]:
+                    st_box.update(label="✅ Voice processed cleanly!", state="complete", expanded=False)
+                else:
+                    st_box.update(label="⚠️ Speech processing failed", state="error", expanded=True)
+
+    # Display Recorded Audio Telemetry + Process / Replay Controls whenever a recording exists
+    rec_bytes = st.session_state.get("voice_last_rec_bytes") or b""
+    rec_tel = st.session_state.get("voice_last_telemetry")
+    if rec_bytes and rec_tel:
+        sig_badge = (
+            '<span style="color:#FF8A80; font-weight:700;">⚠️ Silent / Muted Mic</span>'
+            if rec_tel.get("is_silent")
+            else '<span style="color:#00F5D4; font-weight:700;">✅ Good Audio Signal</span>'
+        )
+        st.markdown(f"""
+        <div style="background:rgba(0,212,255,0.05); border:1px solid rgba(0,212,255,0.2);
+                    border-radius:10px; padding:0.65rem 1rem; margin:0.4rem 0 0.8rem 0; font-size:0.84rem; color:#B0C4DE;">
+            🎚️ <strong>Captured Audio Telemetry:</strong>
+            Format: <code>{rec_tel.get('mime_type')}</code> ({rec_tel.get('bit_depth', 16)}-bit) &nbsp;|&nbsp;
+            Sample Rate: <strong>{rec_tel.get('sample_rate', 0):,} Hz</strong> &nbsp;|&nbsp;
+            Channels: <strong>{rec_tel.get('channels', 1)}</strong> &nbsp;|&nbsp;
+            Duration: <strong>{rec_tel.get('duration_sec', 0.0):.2f}s</strong> &nbsp;|&nbsp;
+            Size: <strong>{rec_tel.get('size_bytes', 0):,} bytes</strong> &nbsp;|&nbsp;
+            Peak: <strong>{rec_tel.get('peak', 0)}</strong> &nbsp;|&nbsp; {sig_badge}
+        </div>
+        """, unsafe_allow_html=True)
+
+        c_proc, c_rep_rec, c_hide_rec = st.columns([1.4, 1.3, 1.3])
+        with c_proc:
+            if st.button("🎧 Process Recording", key="voice_manual_process", width="stretch"):
+                with st.spinner("🎧 Running Speech-to-Text → AI → Voice Synthesis…"):
+                    _process_recorded_audio(rec_bytes, st.session_state.get("voice_last_rec_mime", "audio/wav"), ask_immediately=True)
+        with c_rep_rec:
+            if st.button("▶️ Replay My Recording", key="voice_replay_mic_btn", width="stretch"):
+                st.session_state["voice_show_rec_replay"] = True
+        with c_hide_rec:
+            if st.button("⏹️ Stop Recording Preview", key="voice_stop_mic_btn", width="stretch"):
+                st.session_state["voice_show_rec_replay"] = False
+
+        if st.session_state.get("voice_show_rec_replay"):
+            rec_mime = st.session_state.get("voice_last_rec_mime", "audio/wav")
+            st.audio(_audio_data_uri(rec_bytes, rec_mime), format=rec_mime, autoplay=True)
+
+    # Show Speech-to-Text error or verified transcription
     if st.session_state["voice_stt_error"]:
-        st.error(f"🎤 **Speech Recognition Issue:** {st.session_state['voice_stt_error']}")
+        st.error(f"🎤 **Speech-to-Text Error:** {st.session_state['voice_stt_error']}")
 
     if st.session_state["voice_recognized_text"]:
-        st.info(
+        st.success(
             f"📝 **Recognized Speech** ({st.session_state.get('voice_stt_engine') or 'Voice'}): "
             f"**{st.session_state['voice_recognized_text']}**"
         )
 
-    # 2. Quick Starter Prompts
+    # Quick Starter Prompts
     st.markdown("#### 💡 Quick Prompts")
     starters = (
         [
@@ -345,20 +404,24 @@ with tab_live:
     for idx, (col, prompt_txt) in enumerate(zip(q_cols, starters)):
         with col:
             if st.button(prompt_txt, key=f"voice_starter_{idx}_{lang_code}", width="stretch"):
+                st.session_state["voice_recognized_text"] = prompt_txt
+                st.session_state["voice_stt_engine"] = "Quick Prompt"
+                st.session_state["voice_stt_error"] = ""
                 with st.spinner("🤔 Thinking & preparing voice response…"):
                     _submit_voice_question(prompt_txt, stt_label="Quick Prompt")
                 st.rerun()
 
-    # 3. Verified / Typed Question Box + Action Row
+    # Editable Verified / Typed Question Box
     text_question = st.text_area(
-        "✍️ Verified Speech / Type Your Question:",
+        "✍️ Verified Transcription / Type Your Question:",
+        value=st.session_state["voice_recognized_text"],
         placeholder=(
             "ఉదాహరణ: నేను Python మరియు SQL నేర్చుకున్నాను, నాకు ఏ career బాగుంటుంది?"
             if is_telugu
             else "e.g., Based on my current skills and learning progress, what should I learn next?"
         ),
         height=85,
-        key="voice_text_area",
+        key=f"voice_text_area_{st.session_state['voice_input_ver']}",
     )
 
     c_ask, c_clr = st.columns([3, 1])
@@ -369,26 +432,31 @@ with tab_live:
                 st.error("❌ Please speak into the microphone or type a question first.")
             else:
                 st.session_state["voice_recognized_text"] = clean_q
-                with st.spinner("🤔 Generating personalized career advice & audio…"):
+                st.session_state["voice_stt_error"] = ""
+                with st.spinner("🤔 Generating personalized career advice & spoken audio…"):
                     _submit_voice_question(clean_q, stt_label=st.session_state.get("voice_stt_engine") or "Text Input")
                 st.rerun()
     with c_clr:
         if st.button("🗑️ Clear Conversation", key="voice_clear_conv", width="stretch"):
             st.session_state["voice_chat_history"] = []
             st.session_state["voice_recognized_text"] = ""
+            st.session_state["voice_input_ver"] += 1
             st.session_state["voice_stt_engine"] = ""
             st.session_state["voice_stt_error"] = ""
+            st.session_state["voice_last_telemetry"] = None
+            st.session_state["voice_last_rec_bytes"] = b""
+            st.session_state["voice_show_rec_replay"] = False
             st.session_state["voice_audio_active"] = False
             st.session_state["voice_audio_nonce"] += 1
             st.rerun()
 
-    # 4. Audio Player Controls for Latest AI Response
+    # Audio Playback Controls & Multi-Turn Conversation Display
     history_msgs = st.session_state["voice_chat_history"]
     latest_ai = next((m for m in reversed(history_msgs) if m["role"] == "assistant"), None)
 
     if latest_ai:
         neon_divider()
-        st.markdown("### 💬 Conversation & Voice Playback")
+        st.markdown("### 💬 Conversation & Spoken AI Response")
 
         if latest_ai.get("ai_error"):
             st.warning(f"⚠️ **AI Notice:** {latest_ai['ai_error']}")
@@ -400,7 +468,7 @@ with tab_live:
         if latest_audio:
             c_play, c_stop, c_dl = st.columns([1.2, 1.2, 1.6])
             with c_play:
-                if st.button("🔁 Play / Replay Audio", key=f"replay_{st.session_state['voice_audio_nonce']}", width="stretch"):
+                if st.button("🔁 Play / Replay AI Voice", key=f"replay_{st.session_state['voice_audio_nonce']}", width="stretch"):
                     st.session_state["voice_audio_active"] = True
                     st.session_state["voice_audio_nonce"] += 1
                     st.rerun()
@@ -428,16 +496,16 @@ with tab_live:
                     width="stretch",
                 )
 
+            ai_audio_uri = _audio_data_uri(latest_audio, "audio/mp3")
             try:
                 st.audio(
-                    latest_audio,
+                    ai_audio_uri,
                     format="audio/mp3",
                     autoplay=bool(st.session_state["voice_audio_active"]),
                 )
             except TypeError:
-                st.audio(latest_audio, format="audio/mp3")
+                st.audio(ai_audio_uri, format="audio/mp3")
         else:
-            # Browser SpeechSynthesis fallback button when gTTS is offline/unavailable
             st.info("🔊 Server MP3 unavailable offline — click below to speak response in browser:")
             spoken_js = json.dumps(latest_ai["content"][:700])
             tts_loc = "te-IN" if latest_ai.get("lang_code") == "te" else "en-IN"
@@ -467,7 +535,6 @@ with tab_live:
                 </button>
                 """, height=50)
 
-        # Render full multi-turn conversation thread
         for msg in history_msgs:
             if msg["role"] == "user":
                 safe_u = html.escape(msg["content"])
@@ -512,6 +579,6 @@ with tab_sqlite_hist:
                         lcode = SUPPORTED_LANGUAGES.get(lang_lbl, "en")
                         tts_out = synthesize_speech_detailed(item.get("response_text", ""), lcode)
                         if tts_out["audio_bytes"]:
-                            st.audio(tts_out["audio_bytes"], format="audio/mp3", autoplay=True)
+                            st.audio(_audio_data_uri(tts_out["audio_bytes"], "audio/mp3"), format="audio/mp3", autoplay=True)
                         else:
                             st.warning(f"Audio synthesis failed: {tts_out['error']}")

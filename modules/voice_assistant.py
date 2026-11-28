@@ -1,17 +1,19 @@
 """
 SkillMatch – AI Voice Assistant Module
 Supports English and Telugu (తెలుగు) career Q&A with:
-  - Audio format validation & normalization to 16-bit PCM WAV (16 kHz)
+  - Audio inspection (format, sample rate, channels, bit depth, duration, size, volume peak/RMS)
+  - Audio normalization to 16-bit PCM WAV with low-gain boost for quiet laptop microphones
   - Dual-engine Speech-to-Text:
-      1. Google Gemini multimodal audio transcription (primary when key is available)
+      1. Google Gemini multimodal audio transcription (primary when API key is configured)
       2. SpeechRecognition Google Web Speech API fallback (zero-key, supports en-IN & te-IN)
   - Multi-turn context-aware AI career guidance integrated with student SQLite profile
     (Gemini Cloud + genuine Telugu/English Built-in Local AI fallback)
-  - Reliable gTTS MP3 voice synthesis with validation & error reporting
+  - Fast, timeout-bounded gTTS MP3 voice synthesis with validation & error reporting
   - SQLite persistence of voice interactions
 """
 
 import base64
+import concurrent.futures
 import io
 import re
 import sqlite3
@@ -64,9 +66,37 @@ def _clean_for_tts(text: str) -> str:
     cleaned = re.sub(r"```[\s\S]*?```", " ", text)
     cleaned = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", cleaned)
     cleaned = re.sub(r"[#*`_~>|•✓✗❌✅🎯📉🗺️💼🤖🎙️🔊🚀💡🎓🛠️👤🎉⚠️🟢🟡🔴]+", " ", cleaned)
+    cleaned = re.sub(r"[:;]+", ", ", cleaned)
     cleaned = re.sub(r"\n+", ". ", cleaned)
+    cleaned = re.sub(r"\.\s*\.", ".", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
+
+
+def _build_spoken_digest(text: str, max_chars: int = 280) -> str:
+    """
+    Create a concise, sentence-complete spoken digest (<= max_chars)
+    so gTTS synthesizes responsive 2-5s audio instead of slow multi-minute clips.
+    """
+    cleaned = _clean_for_tts(text)
+    if len(cleaned) <= max_chars:
+        return cleaned
+    sentences = re.split(r"(?<=[.!?।])\s+", cleaned)
+    picked: List[str] = []
+    total = 0
+    for s in sentences:
+        s = s.strip()
+        if not s:
+            continue
+        if total + len(s) + 1 <= max_chars:
+            picked.append(s)
+            total += len(s) + 1
+        else:
+            break
+    if picked:
+        return " ".join(picked)
+    cut = cleaned[:max_chars].rsplit(" ", 1)[0].strip()
+    return (cut + ".") if cut and not cut.endswith(".") else cleaned[:max_chars]
 
 
 def _detect_mime_type(audio_bytes: bytes, declared_mime: str = "audio/wav") -> str:
@@ -86,111 +116,264 @@ def _detect_mime_type(audio_bytes: bytes, declared_mime: str = "audio/wav") -> s
     return declared_mime or "audio/wav"
 
 
-def normalize_wav_to_pcm16(audio_bytes: bytes) -> Tuple[Optional[bytes], str]:
+def inspect_audio_bytes(audio_bytes: bytes, declared_mime: str = "audio/wav") -> Dict[str, Any]:
     """
-    Validate and normalize WAV bytes (including IEEE float or multi-channel WAV)
-    into standard 16-bit mono/stereo signed PCM WAV readable by Python's `wave` module.
+    Inspect recorded/uploaded audio telemetry: format, sample rate, channels,
+    bit depth, duration, byte size, and signal amplitude (peak & RMS).
+    """
+    size_bytes = len(audio_bytes) if audio_bytes else 0
+    mime = _detect_mime_type(audio_bytes, declared_mime)
+    info: Dict[str, Any] = {
+        "valid": False,
+        "mime_type": mime,
+        "size_bytes": size_bytes,
+        "sample_rate": 0,
+        "channels": 0,
+        "bit_depth": 0,
+        "duration_sec": 0.0,
+        "peak": 0,
+        "rms": 0.0,
+        "is_silent": True,
+        "error": "",
+    }
+    if size_bytes < 44:
+        info["error"] = "Audio file is empty or too short (< 44 bytes)."
+        return info
+
+    if mime != "audio/wav":
+        info["valid"] = True
+        info["is_silent"] = False
+        return info
+
+    # Parse standard PCM WAV via `wave`
+    try:
+        with wave.open(io.BytesIO(audio_bytes), "rb") as wf:
+            ch = wf.getnchannels()
+            sw = wf.getsampwidth()
+            sr = wf.getframerate()
+            nf = wf.getnframes()
+            raw_frames = wf.readframes(nf)
+        info["channels"] = ch
+        info["bit_depth"] = sw * 8
+        info["sample_rate"] = sr
+        info["duration_sec"] = round(nf / sr, 2) if sr > 0 else 0.0
+        if nf == 0 or sr == 0:
+            info["error"] = "WAV header reports 0 audio frames (microphone may be muted)."
+            return info
+
+        if sw == 2:
+            arr = np.frombuffer(raw_frames, dtype=np.int16).astype(np.float64)
+            arr = arr - np.mean(arr) if arr.size else arr
+            peak = int(np.max(np.abs(arr))) if arr.size else 0
+            rms = float(np.sqrt(np.mean(arr ** 2))) if arr.size else 0.0
+            info["peak"] = peak
+            info["rms"] = round(rms, 1)
+            info["is_silent"] = peak < 150
+        elif sw == 1:
+            arr = np.frombuffer(raw_frames, dtype=np.uint8).astype(np.float64) - 128.0
+            peak = int(np.max(np.abs(arr)) * 256) if arr.size else 0
+            rms = float(np.sqrt(np.mean((arr * 256.0) ** 2))) if arr.size else 0.0
+            info["peak"] = peak
+            info["rms"] = round(rms, 1)
+            info["is_silent"] = peak < 150
+        else:
+            info["is_silent"] = False
+
+        info["valid"] = True
+        return info
+    except Exception:
+        pass
+
+    # Fallback: IEEE float32 / non-standard WAV via scipy.io.wavfile
+    try:
+        from scipy.io import wavfile  # type: ignore
+
+        sr, data = wavfile.read(io.BytesIO(audio_bytes))
+        arr = np.asarray(data, dtype=np.float64)
+        nf = arr.shape[0] if arr.ndim > 0 else 0
+        ch = arr.shape[1] if arr.ndim > 1 else 1
+        if nf == 0 or sr <= 0:
+            info["error"] = "Decoded WAV contains 0 samples."
+            return info
+        info["sample_rate"] = int(sr)
+        info["channels"] = int(ch)
+        info["bit_depth"] = np.asarray(data).dtype.itemsize * 8
+        info["duration_sec"] = round(nf / sr, 2)
+        if np.issubdtype(np.asarray(data).dtype, np.floating):
+            arr16 = np.clip(arr, -1.0, 1.0) * 32767.0
+        else:
+            arr16 = arr
+        peak = int(np.max(np.abs(arr16)))
+        rms = float(np.sqrt(np.mean(arr16 ** 2)))
+        info["peak"] = peak
+        info["rms"] = round(rms, 1)
+        info["is_silent"] = peak < 150
+        info["valid"] = True
+        return info
+    except Exception as exc:
+        info["error"] = f"Invalid or unreadable WAV file: {exc}"
+        return info
+
+
+def normalize_wav_to_pcm16(
+    audio_bytes: bytes,
+    normalize_gain: bool = True,
+) -> Tuple[Optional[bytes], str]:
+    """
+    Validate and normalize WAV bytes (including float32 or multi-channel WAV)
+    into clean 16-bit mono/PCM WAV readable by SpeechRecognition & Gemini.
+    Applies safe gain boost for quiet laptop microphones (0 < peak < 4000).
     Returns (normalized_wav_bytes, error_message).
     """
     if not audio_bytes or len(audio_bytes) < 44:
-        return None, "Recorded audio is empty or too short."
+        return None, "Recorded audio is empty or too short (< 44 bytes)."
 
     mime = _detect_mime_type(audio_bytes)
     if mime != "audio/wav":
         return None, f"Audio format is {mime}; PCM normalization expects WAV."
 
-    # First check if already valid standard 8/16-bit PCM WAV
+    rate = 16000
+    pcm16: Optional[np.ndarray] = None
+
     try:
         with wave.open(io.BytesIO(audio_bytes), "rb") as wf:
             sampwidth = wf.getsampwidth()
             n_frames = wf.getnframes()
-            framerate = wf.getframerate()
-            if n_frames == 0:
+            rate = wf.getframerate()
+            n_ch = wf.getnchannels()
+            if n_frames == 0 or rate <= 0:
                 return None, "Recording contains 0 audio frames (microphone may be muted)."
-            if sampwidth == 2 and framerate > 0:
-                return audio_bytes, ""
+            if sampwidth == 2:
+                raw_frames = wf.readframes(n_frames)
+                arr = np.frombuffer(raw_frames, dtype=np.int16)
+                if n_ch > 1:
+                    arr = arr.reshape(-1, n_ch).mean(axis=1).astype(np.int16)
+                pcm16 = arr
+                if not normalize_gain and n_ch == 1:
+                    return audio_bytes, ""
     except Exception:
-        pass
+        pcm16 = None
 
-    # Fallback: use scipy.io.wavfile to convert float32 / int32 / int24 / etc. -> int16 PCM
-    try:
-        from scipy.io import wavfile  # type: ignore
+    if pcm16 is None:
+        try:
+            from scipy.io import wavfile  # type: ignore
 
-        rate, data = wavfile.read(io.BytesIO(audio_bytes))
-        if data.size == 0:
-            return None, "Recording contains no audio samples."
-
-        arr = np.asarray(data)
-        if np.issubdtype(arr.dtype, np.floating):
-            arr = np.clip(arr, -1.0, 1.0)
-            pcm16 = (arr * 32767.0).astype(np.int16)
-        elif arr.dtype == np.int32:
-            pcm16 = (arr >> 16).astype(np.int16)
-        elif arr.dtype == np.uint8:
-            pcm16 = ((arr.astype(np.int16) - 128) << 8).astype(np.int16)
-        else:
+            rate, data = wavfile.read(io.BytesIO(audio_bytes))
+            if data.size == 0 or rate <= 0:
+                return None, "Recording contains no audio samples."
+            arr = np.asarray(data)
+            if np.issubdtype(arr.dtype, np.floating):
+                arr = np.clip(arr, -1.0, 1.0) * 32767.0
+            elif arr.dtype == np.int32:
+                arr = arr >> 16
+            elif arr.dtype == np.uint8:
+                arr = (arr.astype(np.int16) - 128) << 8
+            if arr.ndim > 1:
+                arr = arr.mean(axis=1)
             pcm16 = arr.astype(np.int16)
+        except Exception as exc:
+            return None, f"Could not decode WAV audio: {exc}"
 
-        if pcm16.ndim > 1:
-            pcm16 = pcm16.mean(axis=1).astype(np.int16)
+    # DC offset removal & gentle gain boost for quiet laptop microphones
+    arr_f = pcm16.astype(np.float64)
+    arr_f = arr_f - np.mean(arr_f)
+    peak = float(np.max(np.abs(arr_f))) if arr_f.size else 0.0
+    if normalize_gain and 50.0 <= peak < 4000.0:
+        gain = min(16000.0 / peak, 12.0)
+        arr_f = np.clip(arr_f * gain, -32767.0, 32767.0)
+        pcm16 = arr_f.astype(np.int16)
+    elif peak == 0.0:
+        pass
+    else:
+        pcm16 = np.clip(arr_f, -32767.0, 32767.0).astype(np.int16)
 
-        out = io.BytesIO()
-        wavfile.write(out, int(rate), pcm16)
-        return out.getvalue(), ""
-    except Exception as exc:
-        return None, f"Could not decode WAV audio: {exc}"
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(int(rate))
+        wf.writeframes(pcm16.tobytes())
+    return out.getvalue(), ""
 
 
 # ---------------------------------------------------------------------------
-# Text-to-Speech (gTTS)
+# Text-to-Speech (gTTS with fast digest + timeout guard)
 # ---------------------------------------------------------------------------
 
-def synthesize_speech_detailed(text: str, lang_code: str = "en") -> Dict[str, Any]:
+def _run_gtts_bytes(snippet: str, lang_code: str, tld: Optional[str] = None) -> bytes:
+    from gtts import gTTS  # type: ignore
+
+    buf = io.BytesIO()
+    kwargs: Dict[str, Any] = {"text": snippet, "lang": lang_code, "slow": False}
+    if tld:
+        kwargs["tld"] = tld
+    tts = gTTS(**kwargs)
+    tts.write_to_fp(buf)
+    buf.seek(0)
+    return buf.read()
+
+
+def synthesize_speech_detailed(
+    text: str,
+    lang_code: str = "en",
+    timeout_sec: float = 20.0,
+) -> Dict[str, Any]:
     """
     Convert AI response text into validated MP3 audio bytes using gTTS.
+    Uses a concise spoken digest and a bounded timeout so slow network/DNS never stalls UI.
     Returns: {"audio_bytes": bytes, "valid": bool, "error": str}
     """
-    spoken = _clean_for_tts(text)
-    if not spoken:
+    snippet = _build_spoken_digest(text, max_chars=280)
+    if not snippet:
         return {"audio_bytes": b"", "valid": False, "error": "Empty text cannot be synthesized."}
 
-    snippet = spoken[:1500]
     try:
-        from gtts import gTTS  # type: ignore
-
-        buf = io.BytesIO()
-        kwargs = {"text": snippet, "lang": lang_code, "slow": False}
-        if lang_code == "en":
-            kwargs["tld"] = "co.in"
-        try:
-            tts = gTTS(**kwargs)
-            tts.write_to_fp(buf)
-        except Exception:
-            # Retry with default TLD if regional TLD fails
-            buf = io.BytesIO()
-            tts = gTTS(text=snippet, lang=lang_code, slow=False)
-            tts.write_to_fp(buf)
-
-        buf.seek(0)
-        mp3_bytes = buf.read()
-        is_mp3 = (
-            len(mp3_bytes) > 128
-            and (
-                mp3_bytes.startswith(b"ID3")
-                or (mp3_bytes[0] == 0xFF and (mp3_bytes[1] & 0xE0) == 0xE0)
-            )
-        )
-        if not is_mp3:
-            return {
-                "audio_bytes": mp3_bytes,
-                "valid": len(mp3_bytes) > 0,
-                "error": "TTS output did not match standard MP3 header." if mp3_bytes else "Empty MP3 returned.",
-            }
-        return {"audio_bytes": mp3_bytes, "valid": True, "error": ""}
+        import gtts  # noqa: F401
     except ImportError:
         return {"audio_bytes": b"", "valid": False, "error": "gTTS package is not installed."}
-    except Exception as exc:
-        return {"audio_bytes": b"", "valid": False, "error": f"Speech synthesis failed: {exc}"}
+
+    preferred_tld = "co.in" if lang_code == "en" else None
+    mp3_bytes = b""
+    last_err = ""
+
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        fut = executor.submit(_run_gtts_bytes, snippet, lang_code, preferred_tld)
+        try:
+            mp3_bytes = fut.result(timeout=timeout_sec)
+        except concurrent.futures.TimeoutError:
+            last_err = f"Voice audio generation timed out after {int(timeout_sec)}s (slow network)."
+        except Exception as exc:
+            last_err = str(exc)
+            if preferred_tld is not None:
+                try:
+                    fut2 = executor.submit(_run_gtts_bytes, snippet, lang_code, None)
+                    mp3_bytes = fut2.result(timeout=timeout_sec)
+                    last_err = ""
+                except Exception as exc2:
+                    last_err = f"Speech synthesis failed: {exc2}"
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+
+    if not mp3_bytes:
+        return {
+            "audio_bytes": b"",
+            "valid": False,
+            "error": last_err or "Speech synthesis returned empty audio.",
+        }
+
+    is_mp3 = (
+        len(mp3_bytes) > 128
+        and (
+            mp3_bytes.startswith(b"ID3")
+            or (mp3_bytes[0] == 0xFF and (mp3_bytes[1] & 0xE0) == 0xE0)
+        )
+    )
+    return {
+        "audio_bytes": mp3_bytes,
+        "valid": is_mp3,
+        "error": "" if is_mp3 else "TTS output did not match standard MP3 format.",
+    }
 
 
 def synthesize_speech(text: str, lang_code: str = "en") -> bytes:
@@ -225,20 +408,22 @@ def _transcribe_audio_gemini_detailed(
 
     if lang_code == "te":
         prompt = (
-            "Listen carefully to this spoken audio question (which may be in Telugu, English, or Tenglish/mixed). "
-            "Transcribe the speech accurately. If spoken in Telugu, write in Telugu script (తెలుగు). "
-            "Return ONLY the exact spoken transcript and nothing else. If silence or unintelligible, return empty."
+            "Listen carefully to this spoken audio question (which may be in Telugu, English, or mixed Telugu-English). "
+            "Transcribe the exact speech accurately. If spoken in Telugu, write in Telugu script (తెలుగు). "
+            "Return ONLY the transcribed words and nothing else. If there is only silence, return EMPTY."
         )
     else:
         prompt = (
             "Listen carefully to this spoken audio question in English. "
-            "Transcribe the exact words spoken accurately. Return ONLY the transcript and nothing else."
+            "Transcribe the exact words spoken accurately. Return ONLY the transcript and nothing else. "
+            "If there is only silence, return EMPTY."
         )
 
     b64_audio = base64.b64encode(audio_bytes).decode("utf-8")
     payload = {
         "contents": [
             {
+                "role": "user",
                 "parts": [
                     {"text": prompt},
                     {
@@ -247,7 +432,7 @@ def _transcribe_audio_gemini_detailed(
                             "data": b64_audio,
                         }
                     },
-                ]
+                ],
             }
         ],
         "generationConfig": {"temperature": 0.1, "maxOutputTokens": 256},
@@ -269,12 +454,12 @@ def _transcribe_audio_gemini_detailed(
                 if candidates:
                     parts = candidates[0].get("content", {}).get("parts", [])
                     transcript = "".join(p.get("text", "") for p in parts).strip()
-                    if transcript:
+                    if transcript and transcript.upper() != "EMPTY":
                         return transcript, ""
-                last_error = f"Model {model} returned no transcription text."
+                last_error = f"Model {model} returned no audible speech."
             elif resp.status_code == 400:
                 err_msg = str(resp.json().get("error", {}).get("message", resp.text[:160]))
-                if "api_key" in err_msg.lower() or "invalid" in err_msg.lower():
+                if "api_key" in err_msg.lower() or "api key" in err_msg.lower():
                     return "", f"Gemini API key rejected (HTTP 400): {err_msg}"
                 last_error = f"Gemini HTTP 400 ({model}): {err_msg}"
             elif resp.status_code == 403:
@@ -334,7 +519,7 @@ def _transcribe_with_speech_recognition(
         text = recognizer.recognize_google(audio_data, language=locale)
         return str(text).strip(), ""
     except sr.UnknownValueError:
-        return "", "Speech was too quiet or unclear to recognize. Please speak clearly closer to the mic and try again."
+        return "", "Speech was too quiet or unclear to recognize. Speak closer to the mic and try again."
     except sr.RequestError as exc:
         return "", f"Speech recognition service unavailable: {exc}"
     except Exception as exc:
@@ -346,32 +531,49 @@ def transcribe_audio(
     mime_type: str = "audio/wav",
     api_key: str = "",
     language: str = "English",
-) -> Dict[str, str]:
+) -> Dict[str, Any]:
     """
     Unified, resilient Speech-to-Text pipeline for English and Telugu:
-      1. Normalizes & validates audio format.
-      2. Tries Gemini multimodal transcription first when a valid API key is present.
-      3. Automatically falls back to SpeechRecognition (en-IN / te-IN) if Gemini is unavailable or fails.
-      4. Never fails silently: returns engine name and explicit errors if transcription could not complete.
-
-    Returns:
-        {"text": str, "engine": str, "error": str, "gemini_error": str}
+      1. Inspects telemetry (format, sample rate, duration, file size, signal peak/RMS).
+      2. Checks for silent/muted mic or corrupted WAV immediately.
+      3. Normalizes & gain-boosts quiet WAV audio into canonical 16-bit mono PCM WAV.
+      4. Uses Gemini multimodal transcription when a valid API key is present.
+      5. Automatically falls back to SpeechRecognition (en-IN / te-IN) if Gemini fails or is absent.
+      6. Never fails silently: returns telemetry, engine name, and explicit error messages.
     """
-    if not audio_bytes or len(audio_bytes) < 44:
+    meta = inspect_audio_bytes(audio_bytes, declared_mime=mime_type)
+    if not meta["valid"]:
         return {
             "text": "",
             "engine": "none",
-            "error": "No valid audio recorded. Click the mic icon, speak clearly, and stop recording.",
+            "error": meta["error"] or "No valid audio recorded. Click Record, speak, and click Stop.",
             "gemini_error": "",
+            "telemetry": meta,
         }
 
-    real_mime = _detect_mime_type(audio_bytes, mime_type)
-    pcm_wav_bytes = None
-    wav_err = ""
+    real_mime = meta["mime_type"]
+    pcm_wav_bytes: Optional[bytes] = None
     if real_mime == "audio/wav":
-        pcm_wav_bytes, wav_err = normalize_wav_to_pcm16(audio_bytes)
+        if meta["is_silent"]:
+            return {
+                "text": "",
+                "engine": "none",
+                "error": (
+                    f"Recorded {meta['duration_sec']}s WAV ({meta['size_bytes']:,} bytes) is nearly silent "
+                    f"(peak={meta['peak']}). Check your browser/Windows microphone input, unmute it, and speak clearly."
+                ),
+                "gemini_error": "",
+                "telemetry": meta,
+            }
+        pcm_wav_bytes, wav_err = normalize_wav_to_pcm16(audio_bytes, normalize_gain=True)
         if pcm_wav_bytes is None:
-            return {"text": "", "engine": "none", "error": wav_err, "gemini_error": ""}
+            return {
+                "text": "",
+                "engine": "none",
+                "error": wav_err,
+                "gemini_error": "",
+                "telemetry": meta,
+            }
 
     gemini_err = ""
     if is_plausible_gemini_key(api_key):
@@ -388,9 +590,9 @@ def transcribe_audio(
                 "engine": "Gemini Audio STT",
                 "error": "",
                 "gemini_error": "",
+                "telemetry": meta,
             }
 
-    # Reliable zero-key fallback via SpeechRecognition (PCM WAV)
     if pcm_wav_bytes is not None:
         sr_text, sr_err = _transcribe_with_speech_recognition(pcm_wav_bytes, language=language)
         if sr_text:
@@ -399,6 +601,7 @@ def transcribe_audio(
                 "engine": "Google Web Speech (Fallback)",
                 "error": "",
                 "gemini_error": gemini_err,
+                "telemetry": meta,
             }
         combined_err = f"{gemini_err} | Fallback: {sr_err}".strip(" |") if gemini_err else sr_err
         return {
@@ -406,13 +609,15 @@ def transcribe_audio(
             "engine": "none",
             "error": combined_err,
             "gemini_error": gemini_err,
+            "telemetry": meta,
         }
 
     return {
         "text": "",
         "engine": "none",
-        "error": gemini_err or f"Unsupported audio format ({real_mime}) without Gemini key. Please use microphone recorder (WAV).",
+        "error": gemini_err or f"Unsupported audio format ({real_mime}) without Gemini key. Please record WAV or upload a WAV clip.",
         "gemini_error": gemini_err,
+        "telemetry": meta,
     }
 
 
@@ -420,7 +625,71 @@ def transcribe_audio(
 # Built-in Telugu Local AI Response Engine (Offline / No-Key Support)
 # ---------------------------------------------------------------------------
 
-def _generate_telugu_local_response(transcript: str, student_id: Optional[int]) -> str:
+def _detect_target_role_in_query(transcript: str) -> Optional[str]:
+    """Extract an explicitly mentioned career title from the user's spoken/typed query."""
+    q = transcript.strip().lower()
+    known_roles = [
+        "Machine Learning Engineer",
+        "Data Scientist",
+        "Data Analyst",
+        "Software Engineer",
+        "Software Developer",
+        "Web Developer",
+        "Mobile App Developer",
+        "DevOps Engineer",
+        "Cloud Architect",
+        "Cybersecurity Analyst",
+        "Business Analyst",
+        "Product Manager",
+        "AI Research Scientist",
+    ]
+    for role in known_roles:
+        if role.lower() in q:
+            return role
+    return None
+
+
+def _generate_english_local_response_with_role(
+    transcript: str,
+    student_id: Optional[int],
+    conversation_history: List[Dict[str, str]],
+    target_override: Optional[str] = None,
+) -> str:
+    """Use local career AI while honoring any role explicitly named in the voice question."""
+    if not target_override:
+        return generate_local_ai_response(transcript, student_id, conversation_history)
+
+    d = get_student_details_for_ai(student_id)
+    try:
+        from ml.data_preprocessing import load_or_create_processed_data
+        df, _ = load_or_create_processed_data()
+        req_skills: List[str] = []
+        if df is not None and not df.empty:
+            m = df[df["career_title"].str.strip().str.lower() == target_override.lower()]
+            if not m.empty:
+                req_skills = [s.strip() for s in str(m.iloc[0]["skills_list"]).split(",") if s.strip()]
+        if req_skills:
+            s_set = {s.lower() for s in d["all_skills"]} | {k.lower() for k in d["assessment"].keys()}
+            matched = [s for s in req_skills if s.lower() in s_set]
+            missing = [s for s in req_skills if s.lower() not in s_set]
+            if any(k in transcript.lower() for k in ["skill", "gap", "missing", "learn", "need", "roadmap", "prepare"]):
+                return (
+                    f"### 🎯 Required Skills & Guidance for **{target_override}**\n\n"
+                    f"**Core skills employers expect:** {', '.join(req_skills[:8])}.\n\n"
+                    f"- **Already in your profile:** {', '.join(matched) if matched else 'None registered yet — start with Python & SQL fundamentals.'}\n"
+                    f"- **Priority skills to learn next:** {', '.join(missing[:5]) if missing else 'Advanced capstone projects!'}\n\n"
+                    f"Build one end-to-end project using **{missing[0] if missing else req_skills[0]}** and practice interview questions in SkillMatch's Mock Interview module."
+                )
+    except Exception:
+        pass
+    return generate_local_ai_response(transcript, student_id, conversation_history)
+
+
+def _generate_telugu_local_response(
+    transcript: str,
+    student_id: Optional[int],
+    target_override: Optional[str] = None,
+) -> str:
     """
     Generate natural Telugu career guidance using the student's real SQLite profile,
     TF-IDF recommendations, skill gaps, and progress when Gemini is unconfigured/unavailable.
@@ -428,7 +697,7 @@ def _generate_telugu_local_response(transcript: str, student_id: Optional[int]) 
     q = transcript.strip().lower()
     d = get_student_details_for_ai(student_id)
     name = d["name"] if d["has_profile"] else "విద్యార్థి"
-    target = d["target_career"]
+    target = target_override or d["target_career"]
     recs = d.get("recommendations", [])
     skills_str = ", ".join(d["all_skills"][:6]) or "Python, SQL"
     missing_str = ", ".join(d["missing_skills"][:5]) or "Advanced Projects, System Design"
@@ -570,10 +839,11 @@ def voice_chat(
 
     if not response_text:
         try:
+            detected_role = _detect_target_role_in_query(transcript)
             if is_telugu:
-                response_text = _generate_telugu_local_response(transcript, student_id)
+                response_text = _generate_telugu_local_response(transcript, student_id, target_override=detected_role)
             else:
-                response_text = generate_local_ai_response(transcript, student_id, conversation_history or [])
+                response_text = _generate_english_local_response_with_role(transcript, student_id, conversation_history or [], target_override=detected_role)
             source = "local"
         except Exception as exc:
             ai_error = ai_error or f"Local AI engine error: {exc}"
