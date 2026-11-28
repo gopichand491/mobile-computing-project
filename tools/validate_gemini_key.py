@@ -60,7 +60,7 @@ def validate_gemini_key(api_key: str, save_on_success: bool = False):
     masked = api_key[:7] + "..." + api_key[-4:] if len(api_key) > 12 else "***"
     print(f"🔑 Testing API Key: {masked}")
 
-    models_to_test = ["gemini-2.0-flash", "gemini-1.5-flash"]
+    models_to_test = ["gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-flash-latest"]
     headers = {
         "Content-Type": "application/json",
         "X-goog-api-key": api_key,

@@ -537,11 +537,16 @@ Feel free to ask any specific question about programming, technology stacks, or 
 def call_gemini_api(api_key: str, messages: List[Dict[str, str]], system_prompt: str) -> str:
     """
     Call Google Gemini REST API directly using modern supported endpoints.
-    Tries gemini-1.5-flash first, followed by gemini-2.0-flash, gemini-1.5-pro, and gemini-1.0-pro.
+    Tries gemini-flash-lite-latest first, then gemini-3.5-flash-lite, gemini-3.1-flash-lite, and gemini-flash-latest.
     Properly classifies and raises specific GeminiApiExceptions for clean upstream handling.
     """
-    # Supported Google Gemini models in order of preference
-    models = ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro"]
+    # Supported Google Gemini models in order of availability and speed (Nov 2026)
+    models = [
+        "gemini-flash-lite-latest",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-flash-latest",
+    ]
 
     contents = []
     for m in messages:
