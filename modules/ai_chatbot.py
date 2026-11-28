@@ -107,11 +107,19 @@ def get_api_credentials() -> Dict[str, Optional[str]]:
         try:
             if hasattr(st, "secrets"):
                 if not gemini_key:
-                    raw_g = st.secrets.get("GEMINI_API_KEY") or st.secrets.get("GOOGLE_API_KEY")
+                    raw_g = (
+                        st.secrets.get("GEMINI_API_KEY")
+                        or st.secrets.get("GOOGLE_API_KEY")
+                        or (st.secrets.get("gemini", {}).get("api_key") if isinstance(st.secrets.get("gemini"), dict) else None)
+                        or (st.secrets.get("general", {}).get("GEMINI_API_KEY") if isinstance(st.secrets.get("general"), dict) else None)
+                    )
                     if raw_g:
                         gemini_key = str(raw_g).strip().strip('"').strip("'")
                 if not openai_key:
-                    raw_o = st.secrets.get("OPENAI_API_KEY")
+                    raw_o = (
+                        st.secrets.get("OPENAI_API_KEY")
+                        or (st.secrets.get("openai", {}).get("api_key") if isinstance(st.secrets.get("openai"), dict) else None)
+                    )
                     if raw_o:
                         openai_key = str(raw_o).strip().strip('"').strip("'")
         except Exception:

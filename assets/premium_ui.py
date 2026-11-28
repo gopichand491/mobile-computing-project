@@ -239,6 +239,7 @@ def show_ai_assistant_dialog():
         st.markdown(
             "Built-in Local AI is active by default. To connect live cloud reasoning, enter a free Gemini API key below:"
         )
+        save_to_secrets = st.checkbox("💾 Save key to local `.streamlit/secrets.toml`", value=True, key="dlg_chk_secrets")
         c_k1, c_k2 = st.columns([3, 1])
         with c_k1:
             user_key = st.text_input(
@@ -258,6 +259,17 @@ def show_ai_assistant_dialog():
                 else:
                     st.session_state["GEMINI_API_KEY"] = clean_k
                     st.session_state["custom_gemini_key"] = clean_k
+                    if save_to_secrets:
+                        try:
+                            import os
+                            ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                            sec_dir = os.path.join(ROOT_DIR, ".streamlit")
+                            os.makedirs(sec_dir, exist_ok=True)
+                            sec_path = os.path.join(sec_dir, "secrets.toml")
+                            with open(sec_path, "w", encoding="utf-8") as sf:
+                                sf.write(f'# SkillMatch Streamlit Secrets\nGEMINI_API_KEY = "{clean_k}"\n')
+                        except Exception:
+                            pass
                     st.success("✅ Live AI Activated!")
                     st.rerun()
 
@@ -265,6 +277,14 @@ def show_ai_assistant_dialog():
             if st.button("🔄 Reset to Local AI", key="dlg_reset_key", use_container_width=True):
                 st.session_state.pop("GEMINI_API_KEY", None)
                 st.session_state.pop("custom_gemini_key", None)
+                try:
+                    import os
+                    ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                    sec_path = os.path.join(ROOT_DIR, ".streamlit", "secrets.toml")
+                    if os.path.exists(sec_path):
+                        os.remove(sec_path)
+                except Exception:
+                    pass
                 st.success("Reset to Built-in Local AI.")
                 st.rerun()
 

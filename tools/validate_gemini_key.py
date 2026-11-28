@@ -41,7 +41,7 @@ def load_key_from_sources(cli_arg: str = None) -> tuple[str, str]:
     return "", "None"
 
 
-def validate_gemini_key(api_key: str):
+def validate_gemini_key(api_key: str, save_on_success: bool = False):
     print("=" * 65)
     print("🎯 SKILLMATCH GEMINI API DIAGNOSTIC TOOL")
     print("=" * 65)
@@ -51,7 +51,7 @@ def validate_gemini_key(api_key: str):
         print("\n💡 HOW TO CONFIGURE A FREE GEMINI API KEY:")
         print("1. Go to Google AI Studio: https://aistudio.google.com/app/apikey")
         print("2. Sign in with your Google account and click 'Create API Key'.")
-        print("3. Test it with: python tools/validate_gemini_key.py AIzaSyYourActualKey")
+        print("3. Test it with: python tools/validate_gemini_key.py AIzaSyYourActualKey --save")
         print("4. Or save it in .streamlit/secrets.toml:")
         print("   GEMINI_API_KEY = \"AIzaSyYourActualKey\"")
         print("=" * 65)
@@ -80,6 +80,13 @@ def validate_gemini_key(api_key: str):
                 print("\n✅ SUCCESS: Your Gemini API Key is ACTIVE and VALID!")
                 print(f"   Model: {model_name}")
                 print(f"   Response from Google AI: \"{reply}\"")
+
+                if save_on_success:
+                    os.makedirs(os.path.dirname(SECRETS_PATH), exist_ok=True)
+                    with open(SECRETS_PATH, "w", encoding="utf-8") as sf:
+                        sf.write(f'# SkillMatch Streamlit Secrets\nGEMINI_API_KEY = "{api_key}"\n')
+                    print(f"   💾 Saved successfully to: .streamlit/secrets.toml")
+
                 print("=" * 65)
                 return True
 
@@ -112,7 +119,11 @@ def validate_gemini_key(api_key: str):
 
 
 if __name__ == "__main__":
-    cli_arg = sys.argv[1] if len(sys.argv) > 1 else None
-    key, src = load_key_from_sources(cli_arg)
+    args = sys.argv[1:]
+    save_flag = "--save" in args
+    cli_arg = [a for a in args if not a.startswith("--")]
+    target_key = cli_arg[0] if cli_arg else None
+
+    key, src = load_key_from_sources(target_key)
     print(f"📁 Source: {src}")
-    validate_gemini_key(key)
+    validate_gemini_key(key, save_on_success=save_flag)

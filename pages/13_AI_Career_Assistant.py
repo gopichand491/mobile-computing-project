@@ -70,7 +70,7 @@ with st.sidebar:
     # Optional Live Cloud API Setup Expander
     with st.expander("⚙️ Connect Live Gemini / OpenAI API (Optional)", expanded=False):
         st.markdown("""
-        Upgrade from Built-in Local AI to live cloud LLM responses anytime by entering your free API key:
+        Upgrade from Built-in Local AI to live cloud LLM responses anytime by entering your free API key from Google AI Studio:
         """)
         user_key = st.text_input(
             "Gemini API Key:",
@@ -78,9 +78,10 @@ with st.sidebar:
             placeholder="AIzaSy...",
             value=st.session_state.get("GEMINI_API_KEY") or st.session_state.get("custom_gemini_key", "")
         )
+        save_to_local_file = st.checkbox("💾 Save key to local `.streamlit/secrets.toml`", value=True)
         c_act1, c_act2 = st.columns(2)
         with c_act1:
-            if st.button("💾 Activate AI for Session", use_container_width=True):
+            if st.button("🚀 Connect Gemini AI", use_container_width=True):
                 clean_k = user_key.strip().strip('"').strip("'")
                 if not clean_k:
                     st.warning("Please enter a non-empty key.")
@@ -89,13 +90,30 @@ with st.sidebar:
                 else:
                     st.session_state["GEMINI_API_KEY"] = clean_k
                     st.session_state["custom_gemini_key"] = clean_k
-                    st.success("✅ Live Gemini Key Activated!")
+                    if save_to_local_file:
+                        try:
+                            sec_dir = os.path.join(ROOT, ".streamlit")
+                            os.makedirs(sec_dir, exist_ok=True)
+                            sec_file = os.path.join(sec_dir, "secrets.toml")
+                            with open(sec_file, "w", encoding="utf-8") as sf:
+                                sf.write(f'# SkillMatch Streamlit Secrets\nGEMINI_API_KEY = "{clean_k}"\n')
+                            st.success("✅ Gemini Key Activated & Saved to .streamlit/secrets.toml!")
+                        except Exception as e:
+                            st.warning(f"Key activated in session, but could not write to file: {e}")
+                    else:
+                        st.success("✅ Live Gemini Key Activated!")
                     st.rerun()
         with c_act2:
             if creds["is_configured"]:
                 if st.button("🔄 Reset to Local AI", use_container_width=True):
                     st.session_state.pop("GEMINI_API_KEY", None)
                     st.session_state.pop("custom_gemini_key", None)
+                    sec_file = os.path.join(ROOT, ".streamlit", "secrets.toml")
+                    if os.path.exists(sec_file):
+                        try:
+                            os.remove(sec_file)
+                        except Exception:
+                            pass
                     st.success("Switched to Built-in Local AI.")
                     st.rerun()
 
