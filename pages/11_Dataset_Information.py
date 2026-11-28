@@ -19,7 +19,7 @@ if os.path.exists(css_path):
     with open(css_path, "r", encoding="utf-8", errors="replace") as f:
         st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
-from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, glass_card
+from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, glass_card, queue_sound, render_futuristic_footer
 inject_premium_ui("dataset")
 
 from ml.data_preprocessing import load_or_create_processed_data, get_sample_dataframe
@@ -147,6 +147,7 @@ if uploaded:
             rm._recommender = None
 
             st.success(f"✅ Custom dataset loaded! {len(custom_df)} careers imported.")
+            queue_sound("success")
             st.dataframe(custom_df[["career_title", "category", "skills_list"]].head(10), use_container_width=True)
     except Exception as e:
         st.error(f"Error reading CSV: {e}")
@@ -159,3 +160,4 @@ st.markdown("""
 > O*NET Resource Center. U.S. Department of Labor.  
 > Retrieved from [https://www.onetcenter.org/database.html](https://www.onetcenter.org/database.html)
 """)
+render_futuristic_footer()

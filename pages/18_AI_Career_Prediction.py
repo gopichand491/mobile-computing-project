@@ -22,7 +22,7 @@ if os.path.exists(css_path):
     with open(css_path, "r", encoding="utf-8", errors="replace") as f:
         st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
-from assets.premium_ui import inject_premium_ui, premium_header, neon_divider
+from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, queue_sound, render_futuristic_footer
 inject_premium_ui("prediction")
 
 from modules.student_registration import get_student_by_id, get_student_skills
@@ -274,7 +274,11 @@ with tab_roadmap:
                 steps = convert_roadmap_to_pathway_steps(roadmap)
                 save_pathway(student_id, road_career, steps)
                 st.session_state["selected_career"] = road_career
+                queue_sound("success")
                 st.success(f"✅ Saved {len(steps)} steps for '{road_career}' to SQLite Learning Pathway!")
         with c_sync2:
             if st.button("🗺️ Open Learning Pathway →", key="pred_goto_pathway", use_container_width=True):
+                queue_sound("navigate")
                 st.switch_page("pages/8_Learning_Pathway.py")
+
+render_futuristic_footer()

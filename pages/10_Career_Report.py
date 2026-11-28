@@ -1,10 +1,13 @@
 """
-Page 10 – Career Report Generation & Download
-Generates a comprehensive, downloadable PDF Career Report using live database records.
+Page 10 – Career Report Generation & Download (Journey Step 8)
+Generates downloadable PDF Career Report dossier using live SQLite records,
+displays the final Career Readiness Summary, and completes the 8-step Journey.
 """
 
+import html
+import os
+import sys
 import streamlit as st
-import os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -18,22 +21,40 @@ if os.path.exists(css_path):
     with open(css_path, "r", encoding="utf-8", errors="replace") as f:
         st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
-from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, glass_card
+from assets.premium_ui import (
+    glass_card,
+    inject_premium_ui,
+    neon_divider,
+    premium_header,
+    queue_sound,
+    render_futuristic_footer,
+    render_journey_bar,
+    render_journey_nav_buttons,
+)
 inject_premium_ui("report")
 
-from modules.student_registration import get_student_by_id, get_student_skills
-from modules.skill_assessment import get_assessment
-from modules.learning_pathway import get_pathway, get_learning_path, save_pathway
+from ml.recommendation_model import get_recommender
+from modules.learning_pathway import get_learning_path, get_pathway, save_pathway
 from modules.progress_tracking import get_progress
 from modules.report_generator import generate_career_report_pdf
-from ml.recommendation_model import get_recommender
+from modules.skill_assessment import get_assessment
+from modules.student_journey import mark_step_complete
+from modules.student_registration import get_student_by_id, get_student_skills
 
-premium_header("Comprehensive Career Report",
-               "Generate and download your official academic career guidance and skill development report.", "📄")
-neon_divider()
+premium_header(
+    "Official Career Readiness Report",
+    "Step 8 of your guided journey — inspect your readiness summary and download the PDF dossier.",
+    "📄",
+)
 
 if not st.session_state.get("student_id"):
-    st.warning("⚠️ Please register or log in first (Registration page).")
+    render_journey_bar(current_step=8, student_id=None, show_nav_buttons=False)
+    neon_divider()
+    st.warning("⚠️ Please register or log in first (**Step 1: Registration**).")
+    if st.button("⬅️ Go to Step 1: Registration", type="primary"):
+        queue_sound("navigate")
+        st.switch_page("pages/2_Registration.py")
+    render_futuristic_footer()
     st.stop()
 
 student_id = st.session_state.student_id
@@ -41,6 +62,10 @@ student = get_student_by_id(student_id)
 if not student:
     st.error("Student record not found.")
     st.stop()
+
+mark_step_complete(student_id, 8)
+render_journey_bar(current_step=8, student_id=student_id, show_nav_buttons=False)
+neon_divider()
 
 skills = get_student_skills(student_id)
 assessment = get_assessment(student_id)
@@ -73,15 +98,32 @@ if not pathway:
 
 progress = get_progress(student_id, selected_career)
 
-# ── Preview Card ──────────────────────────────────────────────────
+# Readiness summary calculations
+top_match_val = recs[0]["match_pct"] if recs else 70.0
+comp_topics = sum(1 for item in pathway if progress.get(item.get("topic", "").strip(), False))
+tot_topics = len(pathway)
+path_pct = round(comp_topics / tot_topics * 100, 1) if tot_topics else 0.0
+avg_assess = (sum(assessment.values()) / len(assessment)) if assessment else 3.0
+readiness_score = round((0.45 * top_match_val) + (0.35 * path_pct) + (0.20 * (avg_assess / 5.0 * 100.0)), 1)
+
+# ── Preview & Final Readiness Summary Card ────────────────────────
 glass_card(f"""
-    <h2 style="color:white !important; margin:0; font-size:1.4rem;">📋 SkillMatch Official Career Guidance Dossier</h2>
-    <p style="color:#B0C4DE !important; margin:0.4rem 0 0 0; font-size:0.92rem;">
-        Prepared for <b style="color:#00F5D4;">{student['name']}</b> ({student.get('education_level', 'B.Tech')} - {student.get('department', 'Engineering')})
-    </p>
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div>
+            <h2 style="color:white !important; margin:0; font-size:1.4rem;">📋 SkillMatch Official Career Readiness Dossier</h2>
+            <p style="color:#B8CBE6 !important; margin:0.35rem 0 0 0; font-size:0.92rem;">
+                Prepared for <b style="color:#00F5D4;">{html.escape(student['name'])}</b> ({html.escape(student.get('education_level', 'B.Tech'))} · {html.escape(student.get('department', 'Engineering'))})
+            </p>
+        </div>
+        <div style="text-align:right;">
+            <span style="background:rgba(0,245,212,0.16); color:#00F5D4; border:1px solid rgba(0,245,212,0.38);
+                         padding:6px 14px; border-radius:999px; font-weight:800; font-size:0.95rem;">
+                Readiness Score: {readiness_score}%
+            </span>
+        </div>
+    </div>
 """)
 
-# ── Metrics Summary ───────────────────────────────────────────────
 col1, col2, col3, col4 = st.columns(4)
 with col1:
     st.metric("👤 Student ID", f"#{student['id']}")
@@ -96,7 +138,6 @@ with col4:
 
 st.markdown("<br>", unsafe_allow_html=True)
 
-# ── Generate PDF ──────────────────────────────────────────────────
 with st.spinner("Compiling official PDF dossier from database..."):
     pdf_bytes = generate_career_report_pdf(
         student=student, skills=skills, assessment=assessment,
@@ -104,7 +145,7 @@ with st.spinner("Compiling official PDF dossier from database..."):
         pathway=pathway, progress=progress,
     )
 
-st.success("✅ Your personalized Career Report PDF is generated and ready to download!")
+st.success("🎉 Congratulations! You completed the 8-step SkillMatch Student Journey and your PDF Career Report is ready.")
 
 c_down1, c_down2 = st.columns([2, 2])
 with c_down1:
@@ -121,9 +162,7 @@ with c_down2:
 
 neon_divider()
 
-# ── Live Contents Inspection ──────────────────────────────────────
 st.markdown("### 🔍 Live Report Content Summary")
-
 tab_profile, tab_recs, tab_pathway = st.tabs(["👤 Profile & Skills", "🎯 Recommendations & Gaps", "🗺️ Roadmap & Status"])
 
 with tab_profile:
@@ -160,4 +199,28 @@ with tab_pathway:
             status_emoji = "✅" if done else "⬜"
             st.markdown(f"{status_emoji} **Step {item.get('step', '?')} [{item.get('level', 'Beginner')}]:** {item.get('topic', '')} — *{item.get('description', '')}*")
     else:
-        st.info("Select a career on the Learning Pathway page to include the step-by-step roadmap in this report.")
+        st.info("Select a career on the Learning Pathway page to include the roadmap in this report.")
+
+neon_divider()
+st.markdown("### 🚀 Next Recommended AI Career Tools")
+nx1, nx2, nx3, nx4 = st.columns(4)
+with nx1:
+    if st.button("📄 AI Resume Builder →", use_container_width=True):
+        queue_sound("navigate")
+        st.switch_page("pages/14_AI_Resume_Builder.py")
+with nx2:
+    if st.button("🎤 AI Mock Interview →", use_container_width=True):
+        queue_sound("navigate")
+        st.switch_page("pages/15_AI_Mock_Interview.py")
+with nx3:
+    if st.button("💼 Live Job Matches →", use_container_width=True):
+        queue_sound("navigate")
+        st.switch_page("pages/16_Live_Job_Opportunities.py")
+with nx4:
+    if st.button("🎙️ AI Voice Assistant →", use_container_width=True):
+        queue_sound("navigate")
+        st.switch_page("pages/17_AI_Voice_Assistant.py")
+
+neon_divider()
+render_journey_nav_buttons(current_step=8, student_id=student_id, key_prefix="rep_foot")
+render_futuristic_footer()

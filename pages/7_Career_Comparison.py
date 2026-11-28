@@ -20,7 +20,7 @@ if os.path.exists(css_path):
     with open(css_path, "r", encoding="utf-8", errors="replace") as f:
         st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
-from assets.premium_ui import inject_premium_ui, premium_header, neon_divider
+from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, queue_sound, render_futuristic_footer
 inject_premium_ui("comparison")
 
 from ml.recommendation_model import get_recommender
@@ -171,3 +171,15 @@ with tab_radar:
 
     df_matrix = pd.DataFrame(matrix_rows)
     st.dataframe(df_matrix, use_container_width=True)
+
+neon_divider()
+c_cmp1, c_cmp2 = st.columns(2)
+with c_cmp1:
+    if st.button("⬅️ Back to Career Recommendations (Step 4)", use_container_width=True):
+        queue_sound("navigate")
+        st.switch_page("pages/5_Career_Recommendations.py")
+with c_cmp2:
+    if st.button("🗺️ Launch Learning Pathway (Step 6) →", type="primary", use_container_width=True):
+        queue_sound("navigate")
+        st.switch_page("pages/8_Learning_Pathway.py")
+render_futuristic_footer()

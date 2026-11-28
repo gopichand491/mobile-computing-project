@@ -21,7 +21,7 @@ if os.path.exists(css_path):
     with open(css_path, "r", encoding="utf-8", errors="replace") as f:
         st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
-from assets.premium_ui import inject_premium_ui, premium_header, neon_divider
+from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, queue_sound, render_futuristic_footer
 inject_premium_ui("resume")
 
 from modules.student_registration import get_student_by_id, get_student_skills
@@ -290,6 +290,7 @@ with tab_build:
                 feedback={"summary": f"Generated via {selected_template} template"},
                 template_name=selected_template,
             )
+        queue_sound("success")
         st.success(f"✅ Generated **{selected_template}** resume PDF ({len(pdf_out):,} bytes)!")
 
     if st.session_state.get("built_resume_pdf"):
@@ -323,3 +324,5 @@ with tab_history:
                         st.markdown("**Suggestions:**")
                         for s in fb["suggestions"]:
                             st.write(f"- {s}")
+
+render_futuristic_footer()

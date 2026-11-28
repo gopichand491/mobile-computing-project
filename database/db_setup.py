@@ -149,6 +149,20 @@ def setup_database(seed_demo: bool = True):
         )
     """)
 
+    # Student 8-step guided journey progress table
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS student_journey_progress (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            student_id      INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+            step_num        INTEGER NOT NULL,
+            step_key        TEXT NOT NULL,
+            completed       INTEGER DEFAULT 0,
+            completed_at    TIMESTAMP,
+            updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(student_id, step_num)
+        )
+    """)
+
     conn.commit()
     conn.close()
     print("[DB] Database tables created / verified.")

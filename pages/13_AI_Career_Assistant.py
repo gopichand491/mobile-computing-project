@@ -20,7 +20,7 @@ if os.path.exists(css_path):
     with open(css_path, "r", encoding="utf-8", errors="replace") as f:
         st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
-from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, glass_card
+from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, glass_card, queue_sound, render_futuristic_footer
 inject_premium_ui("ai_assistant")
 
 from modules.ai_chatbot import get_api_credentials, generate_ai_response, stream_text
@@ -197,6 +197,10 @@ if prompt_to_process:
                     # Typewriter animation
                     st.write_stream(stream_text(response_text))
                     st.session_state.chat_messages.append({"role": "assistant", "content": response_text})
+                    queue_sound("notification")
 
                 except Exception as e:
+                    queue_sound("error")
                     st.error(f"⚠️ Error generating response: {e}")
+
+render_futuristic_footer()

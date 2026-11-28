@@ -32,7 +32,7 @@ if os.path.exists(css_path):
     with open(css_path, "r", encoding="utf-8", errors="replace") as f:
         st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
-from assets.premium_ui import inject_premium_ui, premium_header, neon_divider
+from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, render_futuristic_footer
 inject_premium_ui("voice")
 
 from modules.ai_chatbot import get_api_credentials, is_plausible_gemini_key
@@ -582,3 +582,5 @@ with tab_sqlite_hist:
                             st.audio(_audio_data_uri(tts_out["audio_bytes"], "audio/mp3"), format="audio/mp3", autoplay=True)
                         else:
                             st.warning(f"Audio synthesis failed: {tts_out['error']}")
+
+render_futuristic_footer()

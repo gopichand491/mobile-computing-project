@@ -29,13 +29,12 @@
 
 ## 1. Project Objectives & New Modules
 
-### Core Career Intelligence Platform
-1. **Student Registration & Profiling**: Validate academic records, education level, technical/soft skills, and career interests in SQLite.
-2. **Interactive Skill Assessment**: Diagnostic multiple-choice tests and proficiency rating matrices synchronized with SQLite.
-3. **Machine Learning Recommendations**: Dynamic match percentages using TF-IDF Vectorization and Cosine Similarity against occupational requirements.
-4. **Skill Gap Diagnosis & Comparison**: Categorize competencies into Competent (`>= 3.0`), Low-Proficiency (`< 3.0`), and Missing Gaps, plus side-by-side multi-career comparison.
-5. **3-Tier Personalized Learning Pathway & Progress Tracking**: Structured Beginner, Intermediate, and Advanced roadmaps with verified links and SQLite completion tracking.
-6. **Official PDF Career Report & AI Career Chatbot**: Downloadable ReportLab dossier plus a 24/7 context-aware Gemini / Built-in Local AI mentor.
+### Core Career Intelligence Platform & Futuristic UX
+1. **Sequential 8-Step Guided Student Journey (`modules/student_journey.py`)**: Automatic step progression (Registration → Skill Assessment → Learner Profile → Career Recommendations → Skill Gap Analysis → Learning Pathway → Progress Tracking → PDF Career Report), persistent SQLite state (`student_journey_progress`), Previous/Continue navigation, and automatic resume at the last incomplete step.
+2. **Futuristic 3D Interface, Custom Cursor & UI Sound Engine (`assets/premium_ui.py`)**: Animated aurora gradient theme, Canvas 3D wireframe polyhedrons & CSS 3D floating geometry with reduced-motion/low-power safeguards, desktop-only custom neon cursor with particle trail and click ripples, plus Web Audio sound effects with ON/OFF toggle, volume control, and automatic Voice Assistant non-interruption.
+3. **Interactive Analytics Command Center & Learning Profiles**: Live readiness gauge, competency radar, inline profile/skill editing, and unlockable achievement badges stored in SQLite.
+4. **Machine Learning Recommendations & Gap Diagnosis**: Dynamic match percentages using TF-IDF Vectorization and Cosine Similarity against O*NET occupational requirements, 3-tier gap breakdown, and multi-career comparison.
+5. **3-Tier Personalized Learning Pathway & Official PDF Career Report**: Beginner/Intermediate/Advanced roadmaps with SQLite completion tracking and downloadable ReportLab PDF dossiers.
 
 ### 5 Advanced AI Suite Modules
 7. **📄 AI Resume Builder & ATS Analyzer (`pages/14_AI_Resume_Builder.py`)**:
@@ -73,14 +72,14 @@ Graduating engineering students frequently lack clarity on which career trajecto
 | **Interview Practice** | Static question lists | Interactive Gemini-evaluated Technical/HR mock interviews |
 | **Live Openings** | Stale or manual links | Verified live public APIs (Remotive, Arbeitnow, The Muse) matched to profile |
 | **Voice Support** | Text-only | English & Telugu voice Q&A + spoken MP3 answers |
-| **Persistence** | Session-only | 10-table SQLite database (WAL mode, foreign keys) |
+| **Persistence** | Session-only | 11-table SQLite database (WAL mode, foreign keys + 8-step journey tracking) |
 
 ---
 
 ## 3. Technology Stack
 
 - **Programming Language**: Python 3.9+
-- **Web Frontend**: Streamlit (`>=1.40.0`, responsive dark-navy & neon glassmorphism UI for desktop & mobile)
+- **Web Frontend**: Streamlit (`>=1.40.0`, futuristic 3D aurora glassmorphism UI, custom cursor + click ripples, and Web Audio sound controls for desktop & mobile)
 - **Cloud Reasoning & Speech**: Google Gemini REST API (`gemini-flash-lite-latest`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`, `gemini-flash-latest` via `X-goog-api-key` header) + Built-in Local AI fallback
 - **Voice Recognition & Synthesis**: `SpeechRecognition` (`>=3.10.0`, zero-key `en-IN` / `te-IN` fallback) + Gemini Multimodal STT + `gTTS` (`>=2.5.0`, English & Telugu MP3 synthesis) + Web Speech API helpers
 - **Data Processing & ML**: Pandas, NumPy, Scikit-learn (`TfidfVectorizer`, `cosine_similarity`)
@@ -181,7 +180,7 @@ SkillMatch/
 ├── tools/
 │   └── validate_gemini_key.py          # Diagnostic tool for verifying Gemini API keys
 │
-└── tests/                              # 10 automated pytest suites (135 tests) + verify_features.py
+└── tests/                              # 11 automated pytest suites (139 tests) + verify_features.py
 ```
 
 ---
@@ -273,7 +272,7 @@ python -m pytest tests/ -v
 python tests/verify_features.py
 ```
 
-### Automated Test Suites (135 tests across 10 files)
+### Automated Test Suites (139 tests across 11 files)
 - `tests/test_ai_chatbot.py` (11 tests): Credential lookup, context building, prompt creation, streaming, Local AI intents, API error fallback
 - `tests/test_career_prediction.py` (30 tests): Readiness dimensions, 1–5 & 0–100 score normalization, O*NET integration, 4-stage roadmaps, Learning Pathway sync
 - `tests/test_database.py` (6 tests): Student CRUD, validation, email login, skill persistence
@@ -282,5 +281,6 @@ python tests/verify_features.py
 - `tests/test_preprocessing.py` (11 tests): Dataset integrity, O*NET schema, skill normalization, TF-IDF encoder
 - `tests/test_recommendation.py` (9 tests): Cosine similarity ranking, gap detection, filters, diversity metrics
 - `tests/test_resume_engine.py` (5 tests): All 3 ReportLab PDF templates, `pypdf` round-trip extraction, ATS scoring, Gemini mock, SQLite history
+- `tests/test_student_journey.py` (4 tests): Sequential 8-step ordering, neighbors, SQLite reconciliation & resume-incomplete-step, achievements
 - `tests/test_voice_assistant.py` (20 tests): English/Telugu STT/TTS, audio telemetry, PCM16 WAV normalization & gain boost, SpeechRecognition fallback, multi-turn history, Telugu Local AI, SQLite history
 - `tests/test_workflow_and_report.py` (7 tests): Quiz grading sync, 3-tier roadmaps, progress tracking, ReportLab PDF export

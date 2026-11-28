@@ -15,7 +15,7 @@ if os.path.exists(css_path):
     with open(css_path, "r", encoding="utf-8", errors="replace") as f:
         st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
-from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, glass_card
+from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, glass_card, render_futuristic_footer
 inject_premium_ui("about")
 
 premium_header("About SkillMatch System",
@@ -130,36 +130,34 @@ with tab3:
     ```
     ┌────────────────────────────────────────────────────────────────────────┐
     │                        STREAMLIT PRESENTATION LAYER                     │
-    │  app.py (Dashboard) + 13 Pages (Auth, Quiz, Profile, Recs, Gap,        │
-    │  Comparison, Roadmap, Tracking, PDF Dossier, AI Assistant, Info...)    │
+    │  app.py + 18 Interactive Pages (8-Step Guided Journey, AI Assistant,   │
+    │  AI Resume & ATS, AI Mock Interview, Live Jobs, Voice AI, Predictor)   │
     └───────────────────────────────────┬────────────────────────────────────┘
                                         │
     ┌───────────────────────────────────▼────────────────────────────────────┐
     │                          BUSINESS LOGIC LAYER                          │
-    │  ai_chatbot.py           – Real-time Gemini/OpenAI API + context       │
-    │  student_registration.py – Input validation, authentication, CRUD      │
-    │  skill_assessment.py     – MCQ grading & real-time profile sync        │
-    │  learner_profile.py      – Radar, bar, and proficiency aggregation     │
-    │  career_recommendation.py– Recommendation DB persistence               │
-    │  skill_gap_analysis.py   – Competent, low-proficiency & missing gaps   │
+    │  student_journey.py      – Sequential 8-step state & achievement badges│
+    │  ai_chatbot.py           – Gemini/OpenAI API + Local Career AI engine  │
+    │  resume_engine.py        – PDF section parser, ATS scorer & 3 templates│
+    │  mock_interview.py       – Tech/HR evaluation & scoring reports        │
+    │  job_opportunities.py    – Live Remotive, Arbeitnow & The Muse jobs    │
+    │  voice_assistant.py      – English & Telugu STT/TTS + Voice Career AI  │
+    │  career_prediction.py    – Multi-dimensional readiness & 4-stage maps  │
     │  learning_pathway.py     – 3-tier roadmap generator (Beginner/Int/Adv) │
-    │  progress_tracking.py    – Cross-career topic completion accounting    │
     │  report_generator.py     – ReportLab dynamic PDF dossier generator     │
     └──────────────────┬─────────────────────────────────┬───────────────────┘
                        │                                 │
     ┌──────────────────▼────────────┐  ┌─────────────────▼───────────────────┐
     │       ML ENGINE (ml/)         │  │       DATABASE LAYER (database/)    │
     │  data_preprocessing.py        │  │  db_connection.py (WAL + Timeout)   │
-    │  feature_engineering.py       │  │  db_setup.py (Relational Schema)    │
-    │  recommendation_model.py      │  │  skillmatch.db (SQLite with 6 tables│
-    │  model_evaluation.py          │  │  students, student_skills,          │
-    │                               │  │  assessments, recs, pathways, prog) │
+    │  feature_engineering.py       │  │  db_setup.py (11 SQLite tables +    │
+    │  recommendation_model.py      │  │  student_journey_progress persistence│
+    │  model_evaluation.py          │  │  & full foreign-key relationships)  │
     └──────────────────┬────────────┘  └─────────────────────────────────────┘
                        │
     ┌──────────────────▼─────────────────────────────────────────────────────┐
     │                          DATA LAYER (data/)                            │
-    │  raw/        – Source O*NET occupational tables                        │
-    │  processed/  – cleaned_career_skills.csv (53 curated career profiles)  │
+    │  processed/  – cleaned_career_skills.csv (O*NET-aligned career matrix) │
     │  sample/     – sample_student_data.csv (demonstration accounts)        │
     └────────────────────────────────────────────────────────────────────────┘
     ```
@@ -187,8 +185,4 @@ with tab4:
             st.markdown(f"**{name}** – {desc}")
 
     neon_divider()
-    st.markdown("""
-    <div style="text-align:center; color:#7B8FA3; padding:0.5rem;">
-        <p>🎯 SkillMatch | B.Tech Academic Project Ready for Demonstration</p>
-    </div>
-    """, unsafe_allow_html=True)
+    render_futuristic_footer()

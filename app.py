@@ -1,194 +1,256 @@
 """
-SkillMatch – Mobile Skill-Based Learning and Career Recommendation System
-Main Application Entry Point and Interactive Dashboard
+SkillMatch – AI-Powered Career Guidance and Learning Platform
+Futuristic 3D Application Entry Point & Personalized Student Command Hub
 Run with: streamlit run app.py
 """
 
-import streamlit as st
+import html
 import os
 import sys
+import streamlit as st
 
 # ── Path setup ───────────────────────────────────────────────────
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-# ── Page config ───────────────────────────────────────────────────
+# ── Page config ──────────────────────────────────────────────────
 st.set_page_config(
-    page_title="SkillMatch – AI Career Guidance",
+    page_title="SkillMatch – Futuristic AI Career Intelligence",
     page_icon="🎯",
     layout="wide",
     initial_sidebar_state="expanded",
     menu_items={
-        "About": "SkillMatch – B.Tech Academic Project | AI-Powered Skill-Based Career Recommendation System",
+        "About": "SkillMatch – AI-Powered Skill-Based Career Recommendation & Learning Platform",
     },
 )
 
-# ── Load Premium CSS ─────────────────────────────────────────────
+# ── Load Futuristic 3D CSS & UI Engine ───────────────────────────
 css_path = os.path.join(ROOT, "assets", "styles", "style.css")
 if os.path.exists(css_path):
     with open(css_path, "r", encoding="utf-8", errors="replace") as f:
         st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
-# ── Inject Premium UI Engine ─────────────────────────────────────
-from assets.premium_ui import inject_premium_ui, premium_header, neon_divider
-inject_premium_ui("home")
-
-# ── Database initialization ───────────────────────────────────────
 from database.db_setup import setup_database
 setup_database()
 
-# ── Session state defaults ────────────────────────────────────────
-if "student_id" not in st.session_state:
-    st.session_state.student_id = None
-if "student_name" not in st.session_state:
-    st.session_state.student_name = None
-if "recommendations" not in st.session_state:
-    st.session_state.recommendations = []
-if "selected_career" not in st.session_state:
-    st.session_state.selected_career = None
+from assets.premium_ui import (
+    inject_premium_ui,
+    neon_divider,
+    queue_sound,
+    render_futuristic_footer,
+    render_journey_bar,
+)
+inject_premium_ui("home")
 
-# ── Database Helpers for Live Metrics ──────────────────────────────
+# ── Session state defaults ───────────────────────────────────────
+for key, val in [
+    ("student_id", None),
+    ("student_name", None),
+    ("recommendations", []),
+    ("selected_career", None),
+]:
+    if key not in st.session_state:
+        st.session_state[key] = val
+
 from database.db_connection import execute_query
 from ml.data_preprocessing import load_or_create_processed_data
+from modules.student_journey import get_journey_state, get_student_achievements, mark_step_complete
 
 career_df, data_source = load_or_create_processed_data()
 
+
+def _activate_demo_student():
+    """Populate Demo Student Arjun Sharma in SQLite and launch his session cleanly."""
+    from modules.student_registration import create_student, delete_student_skills, save_student_skills
+    from modules.skill_assessment import save_assessment
+
+    demo_id = create_student(
+        name="Arjun Sharma",
+        email="arjun.demo@skillmatch.edu",
+        education_level="B.Tech (Pursuing)",
+        degree="B.Tech Computer Science",
+        department="Computer Science & Engineering",
+        year_of_study="3rd Year",
+        interests="Data Science & Analytics, Machine Learning & AI, Software Development",
+    )
+    demo_skills = [
+        {"skill_name": "Python", "skill_type": "technical", "proficiency": 4},
+        {"skill_name": "SQL", "skill_type": "technical", "proficiency": 4},
+        {"skill_name": "Git", "skill_type": "technical", "proficiency": 4},
+        {"skill_name": "Machine Learning", "skill_type": "technical", "proficiency": 3},
+        {"skill_name": "Statistics", "skill_type": "technical", "proficiency": 3},
+        {"skill_name": "Communication", "skill_type": "soft", "proficiency": 4},
+        {"skill_name": "Problem Solving", "skill_type": "soft", "proficiency": 5},
+        {"skill_name": "Teamwork", "skill_type": "soft", "proficiency": 4},
+    ]
+    delete_student_skills(demo_id)
+    save_student_skills(demo_id, demo_skills)
+    save_assessment(demo_id, {
+        "Python": 4.5, "SQL": 4.0, "Git": 4.0, "Machine Learning": 3.5,
+        "Statistics": 3.0, "Communication": 4.0, "Problem Solving": 5.0, "Teamwork": 4.0,
+    })
+    mark_step_complete(demo_id, 1)
+    mark_step_complete(demo_id, 2)
+    st.session_state.student_id = demo_id
+    st.session_state.student_name = "Arjun Sharma"
+    st.session_state.recommendations = []
+    st.session_state.selected_career = "Data Analyst"
+    queue_sound("success")
+
+
 # ══════════════════════════════════════════════════════════════════
-# SIDEBAR – Premium Navigation
+# SIDEBAR – Futuristic Unified Navigation
 # ══════════════════════════════════════════════════════════════════
 with st.sidebar:
     st.markdown("""
-    <div style="text-align:center; padding: 1rem 0 1.2rem 0;">
-        <div style="font-size:2.8rem; animation:float 3s ease-in-out infinite;">🎯</div>
-        <h1 style="
-            font-family:'Orbitron','Inter',sans-serif;
-            font-size:1.5rem; margin:0.3rem 0 0 0; font-weight:800;
-            background:linear-gradient(135deg, #00D4FF, #7B2FFF);
-            -webkit-background-clip:text; -webkit-text-fill-color:transparent;
-            background-clip:text;
-        ">SkillMatch</h1>
-        <p style="color:#7B8FA3; font-size:0.78rem; margin:0.2rem 0 0 0;">
-            AI-Powered Career Guidance
-        </p>
+    <div style="text-align:center; padding: 0.4rem 0 0.8rem 0;">
+        <div style="font-size:2.4rem; animation:float 3s ease-in-out infinite;">🎯</div>
+        <h2 style="font-family:'Orbitron','Inter',sans-serif; font-size:1.35rem; margin:0.2rem 0 0 0; font-weight:800;
+            background:linear-gradient(135deg, #00D4FF, #7B2FFF, #FF2E93);
+            -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;">SkillMatch</h2>
+        <p style="color:#7B8FA8; font-size:0.74rem; margin:0.15rem 0 0 0;">Futuristic Career Intelligence</p>
     </div>
-    <div style="height:1px; background:linear-gradient(90deg,
-        transparent, rgba(0,212,255,0.3), rgba(123,47,255,0.3), transparent);
-        margin-bottom:1rem;"></div>
     """, unsafe_allow_html=True)
 
-    # Demo Account Quick Button
     if not st.session_state.student_id:
-        st.markdown("### 🎓 Quick Demo Access")
-        if st.button("⚡ Load Demo Profile (Arjun Sharma)", use_container_width=True):
-            from modules.student_registration import create_student, delete_student_skills, save_student_skills
-            from modules.skill_assessment import save_assessment
-
-            demo_id = create_student(
-                name="Arjun Sharma",
-                email="arjun.demo@skillmatch.edu",
-                education_level="B.Tech (Pursuing)",
-                degree="B.Tech Computer Science",
-                department="Computer Science & Engineering",
-                year_of_study="3rd Year",
-                interests="Data Science & Analytics, Machine Learning & AI, Software Development",
-            )
-            demo_skills = [
-                {"skill_name": "Python", "skill_type": "technical", "proficiency": 4},
-                {"skill_name": "SQL", "skill_type": "technical", "proficiency": 4},
-                {"skill_name": "Git", "skill_type": "technical", "proficiency": 4},
-                {"skill_name": "Machine Learning", "skill_type": "technical", "proficiency": 3},
-                {"skill_name": "Statistics", "skill_type": "technical", "proficiency": 3},
-                {"skill_name": "Communication", "skill_type": "soft", "proficiency": 4},
-                {"skill_name": "Problem Solving", "skill_type": "soft", "proficiency": 5},
-                {"skill_name": "Teamwork", "skill_type": "soft", "proficiency": 4},
-            ]
-            delete_student_skills(demo_id)
-            save_student_skills(demo_id, demo_skills)
-            save_assessment(demo_id, {
-                "Python": 4.5, "SQL": 4.0, "Git": 4.0, "Machine Learning": 3.5,
-                "Statistics": 3.0, "Communication": 4.0, "Problem Solving": 5.0, "Teamwork": 4.0
-            })
-            st.session_state.student_id = demo_id
-            st.session_state.student_name = "Arjun Sharma"
-            st.session_state.recommendations = []
-            st.session_state.selected_career = "Data Analyst"
+        if st.button("⚡ Load Demo Profile (Arjun Sharma)", key="home_sb_demo", use_container_width=True):
+            _activate_demo_student()
             st.rerun()
-
-    # Logged-in badge
-    if st.session_state.student_name:
-        st.markdown(f"""
-        <div style="background:rgba(0,245,212,0.06); border:1px solid rgba(0,245,212,0.25);
-            border-radius:10px; padding:0.7rem 0.9rem; margin-bottom:1rem;">
-            <p style="color:rgba(0,245,212,0.7); margin:0; font-size:0.72rem;
-                text-transform:uppercase; letter-spacing:0.05em; font-weight:600;">Active Session</p>
-            <p style="color:white; margin:0.2rem 0 0 0; font-weight:700; font-size:0.95rem;">
-                👤 {st.session_state.student_name}</p>
-        </div>
-        """, unsafe_allow_html=True)
+    else:
         if st.button("🚪 Log Out", key="sidebar_logout", use_container_width=True):
+            queue_sound("click")
             st.session_state.student_id = None
             st.session_state.student_name = None
             st.session_state.recommendations = []
             st.session_state.selected_career = None
             st.rerun()
 
-    st.markdown("### 📋 Navigation")
-    st.page_link("app.py", label="🏠 Home")
-    st.page_link("pages/1_Dashboard.py", label="📊 Analytics Dashboard")
+    st.markdown("### 🧭 Navigation")
+    st.page_link("app.py", label="🏠 Futuristic Home")
+    st.page_link("pages/1_Dashboard.py", label="📊 Analytics Command Center")
 
-    st.markdown("**Student Module**")
-    st.page_link("pages/2_Registration.py", label="📝 Registration & Login")
-    st.page_link("pages/3_Skill_Assessment.py", label="📊 Skill Assessment")
-    st.page_link("pages/4_Learner_Profile.py", label="👤 Learner Profile")
+    st.markdown("**8-Step Student Journey**")
+    st.page_link("pages/2_Registration.py", label="1. 📝 Registration & Login")
+    st.page_link("pages/3_Skill_Assessment.py", label="2. 📊 Skill Assessment")
+    st.page_link("pages/4_Learner_Profile.py", label="3. 👤 Learner Profile")
+    st.page_link("pages/5_Career_Recommendations.py", label="4. 🎯 Career Recommendations")
+    st.page_link("pages/6_Skill_Gap_Analysis.py", label="5. 📉 Skill Gap Analysis")
+    st.page_link("pages/8_Learning_Pathway.py", label="6. 🗺️ Learning Pathway")
+    st.page_link("pages/9_Progress_Tracking.py", label="7. ✅ Progress Tracking")
+    st.page_link("pages/10_Career_Report.py", label="8. 📄 Career Report (PDF)")
 
-    st.markdown("**Career & ML Engine**")
-    st.page_link("pages/5_Career_Recommendations.py", label="🎯 Career Recommendations")
-    st.page_link("pages/6_Skill_Gap_Analysis.py", label="📉 Skill Gap Analysis")
+    st.markdown("**Career Tools & AI Suite**")
     st.page_link("pages/7_Career_Comparison.py", label="⚖️ Career Comparison")
-    st.page_link("pages/8_Learning_Pathway.py", label="🗺️ Learning Pathway")
-    st.page_link("pages/9_Progress_Tracking.py", label="✅ Progress Tracking")
-    st.page_link("pages/10_Career_Report.py", label="📄 Career Report (PDF)")
     st.page_link("pages/13_AI_Career_Assistant.py", label="🤖 AI Career Assistant")
-
-    st.markdown("**Advanced AI Suite**")
     st.page_link("pages/14_AI_Resume_Builder.py", label="📄 AI Resume Builder & ATS")
     st.page_link("pages/15_AI_Mock_Interview.py", label="🎤 AI Mock Interview")
     st.page_link("pages/16_Live_Job_Opportunities.py", label="💼 Live Job Opportunities")
     st.page_link("pages/17_AI_Voice_Assistant.py", label="🎙️ AI Voice Assistant")
     st.page_link("pages/18_AI_Career_Prediction.py", label="🔮 Career Prediction Hub")
 
-    st.markdown("**Documentation & Data**")
+    st.markdown("**System & Dataset**")
     st.page_link("pages/11_Dataset_Information.py", label="🗄️ Dataset Information")
     st.page_link("pages/12_About_Project.py", label="ℹ️ About Project")
 
-    st.markdown("""
-    <div style="height:1px; background:linear-gradient(90deg,
-        transparent, rgba(0,212,255,0.2), transparent); margin:1rem 0 0.5rem 0;"></div>
-    <p style="color:#5A6B7D; font-size:0.72rem; text-align:center;">
-        B.Tech Project Demo<br>O*NET Data + ML Engine
-    </p>
-    """, unsafe_allow_html=True)
-
 
 # ══════════════════════════════════════════════════════════════════
-# MAIN DASHBOARD
+# MAIN – 3D ANIMATED HERO SECTION
 # ══════════════════════════════════════════════════════════════════
+sid = st.session_state.student_id
+sname = st.session_state.student_name
+jstate = get_journey_state(sid)
 
-premium_header(
-    "SkillMatch Career Intelligence",
-    "AI-driven career recommendation, competency diagnosis, and personalized learning roadmap.",
-    "🎯"
-)
+if sid and sname:
+    safe_name = html.escape(str(sname))
+    nxt = jstate["next_step"]
+    hero_badge = f"🟢 ACTIVE LEARNER SESSION · {jstate['completed_count']}/8 STEPS DONE"
+    hero_title = f"Welcome back, {safe_name}"
+    hero_desc = (
+        f"Your personalized AI workspace is synced. Resume right where you left off at "
+        f"<b style='color:#00F5D4;'>Step {nxt['step_num']}: {html.escape(nxt['title'])}</b> "
+        f"or explore the interactive Analytics Command Center & Advanced AI Career Tools."
+    )
+else:
+    hero_badge = "✨ NEXT-GEN AI CAREER PLATFORM · 18 INTERACTIVE MODULES"
+    hero_title = "Design Your Future Career With AI Precision"
+    hero_desc = (
+        "Follow our guided <b>8-step student journey</b> — from profile creation and skill diagnostics to "
+        "O*NET ML career matching, resume ATS optimization, live job matching, AI mock interviews, and English/Telugu Voice mentoring."
+    )
+
+st.markdown(f"""
+<div class="sm-hero-card">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:20px;">
+        <div style="flex:1; min-width:260px;">
+            <span style="display:inline-block; padding:4px 12px; border-radius:999px;
+                         background:rgba(0,212,255,0.14); border:1px solid rgba(0,212,255,0.38);
+                         color:#00D4FF; font-size:0.75rem; font-weight:700; letter-spacing:0.06em;">
+                {hero_badge}
+            </span>
+            <h1 style="margin:0.65rem 0 0.5rem 0; font-size:2.25rem; line-height:1.15;
+                       background:linear-gradient(135deg,#FFFFFF 0%,#00D4FF 45%,#FF2E93 85%,#00F5D4 100%);
+                       background-size:200% auto; -webkit-background-clip:text; -webkit-text-fill-color:transparent;
+                       animation:gradientShift 5s ease infinite;">
+                {hero_title}
+            </h1>
+            <p style="color:#B8CBE6; font-size:0.98rem; line-height:1.55; max-width:660px; margin:0;">
+                {hero_desc}
+            </p>
+        </div>
+        <div style="width:150px; height:150px; position:relative; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+            <div style="position:absolute; inset:8px; border-radius:50%; border:2px dashed rgba(0,212,255,0.5);
+                        animation:ringOrbit3D 10s linear infinite;"></div>
+            <div style="position:absolute; inset:22px; border-radius:50%; border:2px solid rgba(255,46,147,0.45);
+                        box-shadow:0 0 28px rgba(123,47,255,0.4); animation:orbFloat2 5s ease-in-out infinite;"></div>
+            <div style="font-size:3.2rem; animation:float 3s ease-in-out infinite; filter:drop-shadow(0 0 18px rgba(0,245,212,0.5));">🚀</div>
+        </div>
+    </div>
+</div>
+""", unsafe_allow_html=True)
+
+st.markdown("<div style='height:0.8rem'></div>", unsafe_allow_html=True)
+
+# ── Primary CTA Actions ──────────────────────────────────────────
+if sid and sname:
+    nxt = jstate["next_step"]
+    cta1, cta2, cta3 = st.columns([2, 1.4, 1.2])
+    with cta1:
+        if st.button(f"▶️ Resume Step {nxt['step_num']}: {nxt['title']}", type="primary", key="home_resume_btn", use_container_width=True):
+            queue_sound("navigate")
+            st.switch_page(nxt["page"])
+    with cta2:
+        if st.button("📊 Open Analytics Dashboard", key="home_open_dash", use_container_width=True):
+            queue_sound("navigate")
+            st.switch_page("pages/1_Dashboard.py")
+    with cta3:
+        if st.button("🗣️ Ask AI Voice Mentor", key="home_open_voice", use_container_width=True):
+            queue_sound("navigate")
+            st.switch_page("pages/17_AI_Voice_Assistant.py")
+else:
+    cta1, cta2, cta3 = st.columns([1.8, 1.6, 1.2])
+    with cta1:
+        if st.button("🚀 Start Guided Student Journey (Register)", type="primary", key="home_start_reg", use_container_width=True):
+            queue_sound("navigate")
+            st.switch_page("pages/2_Registration.py")
+    with cta2:
+        if st.button("⚡ Try 1-Click Demo (Arjun Sharma)", key="home_demo_hero", use_container_width=True):
+            _activate_demo_student()
+            st.rerun()
+    with cta3:
+        if st.button("📊 Explore Dashboard", key="home_guest_dash", use_container_width=True):
+            queue_sound("navigate")
+            st.switch_page("pages/1_Dashboard.py")
 
 neon_divider()
 
-# ── Dynamic Stats Row ─────────────────────────────────────────────
-if st.session_state.student_id:
-    sid = st.session_state.student_id
-
-    assess_res = execute_query("SELECT COUNT(*) as cnt FROM skill_assessments WHERE student_id = ?", (sid,), fetch="one")
+# ══════════════════════════════════════════════════════════════════
+# DYNAMIC STATS ROW
+# ══════════════════════════════════════════════════════════════════
+if sid:
+    assess_res = execute_query("SELECT COUNT(*) as cnt, AVG(score) as avg_sc FROM skill_assessments WHERE student_id = ?", (sid,), fetch="one")
     total_assessments = assess_res["cnt"] if assess_res else 0
+    avg_sc = float(assess_res["avg_sc"]) if assess_res and assess_res["avg_sc"] else 3.0
 
     skills_res = execute_query("SELECT COUNT(*) as cnt FROM student_skills WHERE student_id = ?", (sid,), fetch="one")
     total_skills = skills_res["cnt"] if skills_res else 0
@@ -199,9 +261,11 @@ if st.session_state.student_id:
     )
     if recs_res:
         top_career = recs_res["career_title"]
-        top_score = f"{round(recs_res['match_score']*100, 1)}%"
+        top_pct_num = round(float(recs_res["match_score"]) * 100, 1)
+        top_score = f"{top_pct_num}%"
     else:
         top_career = "Run Model"
+        top_pct_num = 65.0
         top_score = "Pending"
 
     prog_res = execute_query(
@@ -210,135 +274,146 @@ if st.session_state.student_id:
     )
     if prog_res and prog_res["tot"] and prog_res["tot"] > 0:
         comp_val = prog_res["comp"] or 0
-        path_pct = f"{round(comp_val / prog_res['tot'] * 100, 1)}%"
+        pct_done_num = round(comp_val / prog_res["tot"] * 100, 1)
+        path_pct = f"{pct_done_num}%"
     else:
+        pct_done_num = 0.0
         path_pct = "0.0%"
 
-    st.markdown("### 📊 Your Live Academic Progress")
-    m1, m2, m3, m4 = st.columns(4)
+    readiness_idx = round((0.45 * top_pct_num) + (0.35 * pct_done_num) + (0.20 * (avg_sc / 5.0 * 100.0)), 1)
+
+    st.markdown("### ⚡ Live Academic & Readiness Telemetry")
+    m1, m2, m3, m4, m5 = st.columns(5)
     with m1:
-        st.metric("📝 Skills Assessed", str(total_assessments), "in SQLite")
+        st.metric("🏅 Readiness Index", f"{readiness_idx}%", f"{jstate['completed_count']}/8 Journey")
     with m2:
-        st.metric("🛠️ Tracked Skills", str(total_skills), "competencies")
+        st.metric("📝 Skills Assessed", str(total_assessments), "Verified in SQLite")
     with m3:
-        st.metric("🎯 Top Career Match", top_career[:18] + ("..." if len(top_career) > 18 else ""), top_score)
+        st.metric("🛠️ Tracked Skills", str(total_skills), "Competencies")
     with m4:
-        st.metric("📈 Pathway Completion", path_pct, "topics done")
-
-    if st.button("📊 Open Interactive Analytics Dashboard →", use_container_width=True):
-        st.switch_page("pages/1_Dashboard.py")
-
+        st.metric("🎯 Top Career Match", top_career[:16] + ("..." if len(top_career) > 16 else ""), top_score)
+    with m5:
+        st.metric("📈 Pathway Done", path_pct, "Roadmap Progress")
 else:
     st_res = execute_query("SELECT COUNT(*) as cnt FROM students", fetch="one")
     student_count = st_res["cnt"] if st_res else 0
 
+    st.markdown("### 🌐 Live Platform Intelligence")
     m1, m2, m3, m4 = st.columns(4)
     with m1:
-        st.metric("🎯 Career Profiles", f"{len(career_df)}", "in database")
+        st.metric("🎯 Career Profiles", f"{len(career_df)}", "O*NET Standardized")
     with m2:
-        st.metric("📂 Career Domains", f"{career_df['category'].nunique()}", "categories")
+        st.metric("📂 Career Domains", f"{career_df['category'].nunique()}", "Categories")
     with m3:
-        st.metric("👥 Registered Students", str(student_count), "in SQLite")
+        st.metric("👥 Registered Students", str(student_count), "Active in SQLite")
     with m4:
-        st.metric("🤖 ML Engine", "TF-IDF + CosSim", "scikit-learn")
+        st.metric("🤖 AI & ML Engine", "TF-IDF + Gemini", "Dual Engine")
 
 st.markdown("<br>", unsafe_allow_html=True)
 
-# ── Workflow Pipeline Banner ──────────────────────────────────────
-st.markdown("## 🚀 Guided Student Workflow")
+# ══════════════════════════════════════════════════════════════════
+# 8-STEP GUIDED STUDENT JOURNEY TRACKER
+# ══════════════════════════════════════════════════════════════════
+st.markdown("## 🧭 8-Step Guided Student Journey")
+render_journey_bar(
+    current_step=jstate["next_step"]["step_num"],
+    student_id=sid,
+    show_nav_buttons=False,
+)
 
-st.markdown("""
-<div class="glass-card" style="padding:1rem 1.5rem;">
-    <div style="display:flex; justify-content:center; align-items:center; flex-wrap:wrap; gap:8px;">
-        <span style="color:#00D4FF; font-weight:600; font-size:0.88rem;">1. Register</span>
-        <span style="color:rgba(0,212,255,0.4);">→</span>
-        <span style="color:#7B2FFF; font-weight:600; font-size:0.88rem;">2. Assess Skills</span>
-        <span style="color:rgba(123,47,255,0.4);">→</span>
-        <span style="color:#00F5D4; font-weight:600; font-size:0.88rem;">3. View Profile</span>
-        <span style="color:rgba(0,245,212,0.4);">→</span>
-        <span style="color:#00D4FF; font-weight:600; font-size:0.88rem;">4. ML Recommendations</span>
-        <span style="color:rgba(0,212,255,0.4);">→</span>
-        <span style="color:#7B2FFF; font-weight:600; font-size:0.88rem;">5. Gap Analysis</span>
-        <span style="color:rgba(123,47,255,0.4);">→</span>
-        <span style="color:#00F5D4; font-weight:600; font-size:0.88rem;">6. Learning Path</span>
-        <span style="color:rgba(0,245,212,0.4);">→</span>
-        <span style="color:#FFD700; font-weight:600; font-size:0.88rem;">7. Download Report</span>
-    </div>
-</div>
-""", unsafe_allow_html=True)
+# 4 Quick Cards Top Row + 4 Quick Cards Bottom Row (All 8 steps directly accessible)
+r1_cols = st.columns(4)
+r2_cols = st.columns(4)
+step_accents = ["#00D4FF", "#7B2FFF", "#00F5D4", "#FFD166", "#FF2E93", "#00D4FF", "#7B2FFF", "#00F5D4"]
 
-st.markdown("<br>", unsafe_allow_html=True)
-
-# ── Workflow Cards ────────────────────────────────────────────────
-c1, c2, c3, c4 = st.columns(4)
-
-workflow_cards = [
-    ("📝", "Skill Profiling", "Enter your skills or take our interactive MCQ diagnostic test.",
-     "#00D4FF", "Start Assessment →", "dash_btn_1", "pages/3_Skill_Assessment.py"),
-    ("🤖", "ML Matching", "TF-IDF + Cosine Similarity compute match scores against O*NET data.",
-     "#7B2FFF", "Get Recommendations →", "dash_btn_2", "pages/5_Career_Recommendations.py"),
-    ("⚖️", "Career Comparison", "Compare 3+ careers side-by-side. Find the best fit for you.",
-     "#00F5D4", "Compare Careers →", "dash_btn_3", "pages/7_Career_Comparison.py"),
-    ("📄", "Download Report", "Generate official PDF dossier with profile, recommendations & roadmap.",
-     "#FFD700", "Generate Report →", "dash_btn_4", "pages/10_Career_Report.py"),
-]
-
-for col, (icon, title, desc, accent, btn_text, btn_key, page) in zip([c1, c2, c3, c4], workflow_cards):
+for col, step, acc in zip(r1_cols + r2_cols, jstate["steps"], step_accents):
+    status_tag = "✅ Done" if step["completed"] else ("● Current" if step["status"] == "current" else f"Step {step['step_num']}")
+    status_col = "#00F5D4" if step["completed"] else ("#00D4FF" if step["status"] == "current" else "#7B8FA8")
     with col:
         st.markdown(f"""
-        <div class="workflow-card">
-            <div style="font-size:2.4rem; margin-bottom:0.5rem;
-                animation:float 3s ease-in-out infinite;">{icon}</div>
-            <h4 style="color:white; margin:0.3rem 0; font-size:1.05rem;">{title}</h4>
-            <p style="color:#7B8FA3; font-size:0.85rem; line-height:1.4;">{desc}</p>
+        <div class="workflow-card" style="min-height:175px; padding:1.1rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem;">
+                <span style="font-size:1.75rem; animation:float 3.2s ease-in-out infinite;">{step['icon']}</span>
+                <span style="font-size:0.7rem; font-weight:700; color:{status_col}; padding:2px 8px;
+                             border-radius:10px; background:rgba(255,255,255,0.06);">{status_tag}</span>
+            </div>
+            <h4 style="color:#FFFFFF; margin:0.2rem 0; font-size:0.98rem;">{step['step_num']}. {html.escape(step['title'])}</h4>
+            <p style="color:#8BA0BD; font-size:0.8rem; line-height:1.35; margin:0;">{html.escape(step['description'])}</p>
             <div style="position:absolute; bottom:0; left:0; right:0; height:2px;
-                background:linear-gradient(90deg, transparent, {accent}, transparent);
-                opacity:0.4;"></div>
+                        background:linear-gradient(90deg, transparent, {acc}, transparent); opacity:0.65;"></div>
         </div>
         """, unsafe_allow_html=True)
-        if st.button(btn_text, key=btn_key, use_container_width=True):
-            st.switch_page(page)
+        if st.button(f"Open {step['short_title']} →", key=f"home_step_btn_{step['step_num']}", use_container_width=True):
+            queue_sound("navigate")
+            st.switch_page(step["page"])
 
-# ── Advanced AI Career Suite (5 Industry Modules) ────────────────
-st.markdown("<br>", unsafe_allow_html=True)
-st.markdown("## ✨ Advanced AI Career Suite")
-a1, a2, a3, a4, a5 = st.columns(5)
+# ══════════════════════════════════════════════════════════════════
+# ADVANCED AI CAREER SUITE (5 INDUSTRY MODULES) + COMPARISON
+# ══════════════════════════════════════════════════════════════════
+neon_divider()
+st.markdown("## ✨ Advanced AI Career & Placement Suite")
+a1, a2, a3, a4, a5, a6 = st.columns(6)
 advanced_cards = [
-    ("📄", "AI Resume & ATS", "PDF section parser, Gemini ATS scoring & 3 PDF templates.",
-     "#00D4FF", "Resume Builder →", "adv_btn_1", "pages/14_AI_Resume_Builder.py"),
-    ("🎤", "Mock Interview", "Technical & HR interviews with Gemini scoring & feedback.",
-     "#7B2FFF", "Mock Interview →", "adv_btn_2", "pages/15_AI_Mock_Interview.py"),
-    ("💼", "Live Jobs", "Real-time listings from Remotive, Arbeitnow & The Muse.",
-     "#00F5D4", "Browse Jobs →", "adv_btn_3", "pages/16_Live_Job_Opportunities.py"),
-    ("🎙️", "Voice Assistant", "English & Telugu voice career Q&A with spoken answers.",
-     "#FF006E", "Voice Assistant →", "adv_btn_4", "pages/17_AI_Voice_Assistant.py"),
-    ("🔮", "Career Predictor", "Readiness radar, missing skills & 4-stage AI roadmaps.",
-     "#FFD700", "Career Predictor →", "adv_btn_5", "pages/18_AI_Career_Prediction.py"),
+    ("📄", "AI Resume & ATS", "PDF parser, Gemini ATS scoring & 3 PDF templates.",
+     "#00D4FF", "Resume →", "adv_btn_1", "pages/14_AI_Resume_Builder.py"),
+    ("🎤", "Mock Interview", "Technical & HR interviews with AI feedback.",
+     "#7B2FFF", "Interview →", "adv_btn_2", "pages/15_AI_Mock_Interview.py"),
+    ("💼", "Live Jobs", "Real-time API jobs matched to your profile.",
+     "#00F5D4", "Jobs →", "adv_btn_3", "pages/16_Live_Job_Opportunities.py"),
+    ("🎙️", "Voice Assistant", "English & Telugu live voice Q&A with MP3 speech.",
+     "#FF2E93", "Voice AI →", "adv_btn_4", "pages/17_AI_Voice_Assistant.py"),
+    ("🔮", "Career Predictor", "Readiness radar & 4-stage AI roadmaps.",
+     "#FFD166", "Predictor →", "adv_btn_5", "pages/18_AI_Career_Prediction.py"),
+    ("⚖️", "Compare Roles", "Side-by-side multi-career skill matrix.",
+     "#00D4FF", "Compare →", "adv_btn_6", "pages/7_Career_Comparison.py"),
 ]
-for col, (icon, title, desc, accent, btn_text, btn_key, page) in zip([a1, a2, a3, a4, a5], advanced_cards):
+for col, (icon, title, desc, accent, btn_text, btn_key, page) in zip([a1, a2, a3, a4, a5, a6], advanced_cards):
     with col:
         st.markdown(f"""
-        <div class="workflow-card">
-            <div style="font-size:2.1rem; margin-bottom:0.4rem;">{icon}</div>
-            <h4 style="color:white; margin:0.2rem 0; font-size:0.98rem;">{title}</h4>
-            <p style="color:#7B8FA3; font-size:0.8rem; line-height:1.35;">{desc}</p>
+        <div class="workflow-card" style="min-height:168px; padding:1rem;">
+            <div style="font-size:1.9rem; margin-bottom:0.35rem;">{icon}</div>
+            <h4 style="color:white; margin:0.15rem 0; font-size:0.93rem;">{title}</h4>
+            <p style="color:#8BA0BD; font-size:0.78rem; line-height:1.35;">{desc}</p>
             <div style="position:absolute; bottom:0; left:0; right:0; height:2px;
-                background:linear-gradient(90deg, transparent, {accent}, transparent);
-                opacity:0.45;"></div>
+                background:linear-gradient(90deg, transparent, {accent}, transparent); opacity:0.6;"></div>
         </div>
         """, unsafe_allow_html=True)
         if st.button(btn_text, key=btn_key, use_container_width=True):
+            queue_sound("navigate")
             st.switch_page(page)
 
-# ── Data Source Info ───────────────────────────────────────────────
+# ── Recent Achievements Snapshot (if logged in) ───────────────────
+if sid:
+    badges = get_student_achievements(sid)
+    if badges:
+        neon_divider()
+        st.markdown("## 🏆 Your Unlocked Milestones & Achievements")
+        b_cols = st.columns(min(4, len(badges)))
+        for idx, badge in enumerate(badges[:4]):
+            cls = "unlocked" if badge["unlocked"] else "locked"
+            st_lbl = "UNLOCKED" if badge["unlocked"] else "LOCKED"
+            with b_cols[idx]:
+                st.markdown(f"""
+                <div class="sm-badge-card {cls}">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-size:1.6rem;">{badge['icon']}</span>
+                        <span style="font-size:0.68rem; font-weight:700; color:{badge['color']};">{st_lbl}</span>
+                    </div>
+                    <p style="color:#FFFFFF; font-weight:700; margin:0.35rem 0 0.1rem 0; font-size:0.92rem;">{html.escape(badge['title'])}</p>
+                    <p style="color:#8BA0BD; margin:0; font-size:0.78rem;">{html.escape(badge['desc'])}</p>
+                </div>
+                """, unsafe_allow_html=True)
+
+# ── Data Source Card & Footer ─────────────────────────────────────
 st.markdown("<br>", unsafe_allow_html=True)
 source_label = "O*NET Official Database" if data_source == "onet" else "Cleaned Occupational Dataset (O*NET-aligned)"
 st.markdown(f"""
-<div class="glass-card" style="border-left:3px solid rgba(0,245,212,0.4);">
-    <p style="color:white !important; margin:0; font-weight:700;">🗄️ Dataset Source: {source_label}</p>
-    <p style="color:#7B8FA3 !important; margin:0.3rem 0 0 0; font-size:0.85rem;">
-        Contains {len(career_df)} occupational profiles with standardized skills across 7 domains.
-        Public domain U.S. Department of Labor O*NET database.
+<div class="glass-card" style="border-left:3px solid rgba(0,245,212,0.5); padding:1rem 1.4rem;">
+    <p style="color:#FFFFFF !important; margin:0; font-weight:700;">🗄️ Active Dataset: {source_label}</p>
+    <p style="color:#8BA0BD !important; margin:0.25rem 0 0 0; font-size:0.84rem;">
+        Powering {len(career_df)} occupational profiles with standardized technical & soft skills across 7 career domains.
     </p>
 </div>
 """, unsafe_allow_html=True)
+
+render_futuristic_footer()
