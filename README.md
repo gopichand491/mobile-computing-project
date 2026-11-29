@@ -181,7 +181,7 @@ SkillMatch/
 │   ├── validate_gemini_key.py          # Diagnostic tool for verifying Gemini API keys
 │
 ├── assets/mic_component/               # Bi-directional hardware microphone selector & live VU recorder
-└── tests/                              # 11 automated pytest suites (141 tests) + verify_features.py
+└── tests/                              # 11 automated pytest suites (145 tests) + verify_features.py
 ```
 
 ---
@@ -273,8 +273,8 @@ python -m pytest tests/ -v
 python tests/verify_features.py
 ```
 
-### Automated Test Suites (141 tests across 11 files)
-- `tests/test_ai_chatbot.py` (11 tests): Credential lookup, context building, prompt creation, streaming, Local AI intents, API error fallback
+### Automated Test Suites (145 tests across 11 files)
+- `tests/test_ai_chatbot.py` (14 tests): Credential lookup, key redaction, connection test & 404 model discovery, context building, streaming, Local AI intents, API error fallback
 - `tests/test_career_prediction.py` (30 tests): Readiness dimensions, 1–5 & 0–100 score normalization, O*NET integration, 4-stage roadmaps, Learning Pathway sync
 - `tests/test_database.py` (6 tests): Student CRUD, validation, email login, skill persistence
 - `tests/test_job_opportunities.py` (27 tests): Text/skill matching, job type inference, eligibility labels, cache clearing, mocked API filters, zero-fabrication guarantee
@@ -283,5 +283,5 @@ python tests/verify_features.py
 - `tests/test_recommendation.py` (9 tests): Cosine similarity ranking, gap detection, filters, diversity metrics
 - `tests/test_resume_engine.py` (5 tests): All 3 ReportLab PDF templates, `pypdf` round-trip extraction, ATS scoring, Gemini mock, SQLite history
 - `tests/test_student_journey.py` (4 tests): Sequential 8-step ordering, neighbors, SQLite reconciliation & resume-incomplete-step, achievements
-- `tests/test_voice_assistant.py` (22 tests): English/Telugu STT/TTS, audio telemetry, Windows virtual-mic detection, PCM16 WAV normalization, SpeechRecognition fallback, multi-turn history, Telugu Local AI, SQLite history
+- `tests/test_voice_assistant.py` (23 tests): English/Telugu STT/TTS, audio telemetry, Windows virtual-mic detection, PCM16 WAV normalization, SpeechRecognition fallback, multi-turn history, Gemini Telugu mock, Telugu Local AI, SQLite history
 - `tests/test_workflow_and_report.py` (7 tests): Quiz grading sync, 3-tier roadmaps, progress tracking, ReportLab PDF export

@@ -5,6 +5,7 @@ Powered by both:
 2. Live Cloud AI (Google Gemini / OpenAI REST APIs) with secure Streamlit Secrets management.
 """
 
+import hashlib
 import streamlit as st
 import os, sys
 
@@ -23,7 +24,13 @@ if os.path.exists(css_path):
 from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, glass_card, queue_sound, render_futuristic_footer
 inject_premium_ui("ai_assistant")
 
-from modules.ai_chatbot import get_api_credentials, generate_ai_response, stream_text
+from modules.ai_chatbot import (
+    get_api_credentials,
+    generate_ai_response,
+    is_plausible_gemini_key,
+    stream_text,
+    test_gemini_connection,
+)
 
 # ── Header ────────────────────────────────────────────────────────────────────
 premium_header("AI Career Assistant",
@@ -41,15 +48,31 @@ target_career = raw_target if (raw_target and str(raw_target).strip().lower() !=
 
 # ── API Status & Configuration Check ──────────────────────────────────────────
 creds = get_api_credentials()
+key_sig = hashlib.sha256((creds.get("key") or "").encode("utf-8")).hexdigest()[:12] if creds.get("key") else ""
+conn_state = st.session_state.get("gemini_conn_status")
+if conn_state and conn_state.get("key_sig") != key_sig:
+    conn_state = None
+elif creds.get("provider") == "gemini" and creds.get("gemini_key") and conn_state is None and "PYTEST_CURRENT_TEST" not in os.environ:
+    probe = test_gemini_connection(creds["gemini_key"])
+    conn_state = {**probe, "key_sig": key_sig}
+    st.session_state["gemini_conn_status"] = conn_state
 
 # Sidebar Settings & Configuration
 with st.sidebar:
     st.markdown("### 🤖 Assistant Settings")
-    if creds["is_configured"]:
-        provider_label = "Google Gemini" if creds["provider"] == "gemini" else "OpenAI"
-        st.success(f"🟢 **Live AI Active**: {provider_label}")
+    if creds["is_configured"] and creds["provider"] == "gemini":
+        src_lbl = creds.get("source") or "secrets"
+        if conn_state and conn_state.get("ok"):
+            st.success(f"🟢 **Gemini Verified Live** (`{conn_state.get('model')}` · `{src_lbl}`)")
+        elif conn_state and not conn_state.get("ok"):
+            st.error(f"🔴 **Gemini Error:** {conn_state.get('error')}")
+            st.info("⚡ **Built-in Local AI Fallback Ready**")
+        else:
+            st.warning(f"🟡 **Gemini Key Loaded** (`{src_lbl}` — unverified)")
+    elif creds["is_configured"]:
+        st.success("🟢 **OpenAI Live AI Configured**")
     else:
-        st.info("⚡ **Built-in Local AI** (Active)")
+        st.info("⚡ **Built-in Local AI** (Active · No Gemini Key Configured)")
 
     if student_name:
         st.markdown(f"""
@@ -81,33 +104,37 @@ with st.sidebar:
         save_to_local_file = st.checkbox("💾 Save key to local `.streamlit/secrets.toml`", value=True)
         c_act1, c_act2 = st.columns(2)
         with c_act1:
-            if st.button("🚀 Connect Gemini AI", use_container_width=True):
+            if st.button("🚀 Verify & Connect", use_container_width=True):
                 clean_k = user_key.strip().strip('"').strip("'")
-                if not clean_k:
-                    st.warning("Please enter a non-empty key.")
-                elif len(clean_k) < 20:
-                    st.error("⚠️ Invalid key format. Google Gemini keys start with 'AIzaSy' and are at least 25 characters.")
+                if not is_plausible_gemini_key(clean_k):
+                    st.error("⚠️ Invalid key format. Google Gemini keys start with 'AIzaSy' and are at least 20 characters.")
                 else:
-                    st.session_state["GEMINI_API_KEY"] = clean_k
-                    st.session_state["custom_gemini_key"] = clean_k
-                    if save_to_local_file:
-                        try:
-                            sec_dir = os.path.join(ROOT, ".streamlit")
-                            os.makedirs(sec_dir, exist_ok=True)
-                            sec_file = os.path.join(sec_dir, "secrets.toml")
-                            with open(sec_file, "w", encoding="utf-8") as sf:
-                                sf.write(f'# SkillMatch Streamlit Secrets\nGEMINI_API_KEY = "{clean_k}"\n')
-                            st.success("✅ Gemini Key Activated & Saved to .streamlit/secrets.toml!")
-                        except Exception as e:
-                            st.warning(f"Key activated in session, but could not write to file: {e}")
+                    with st.spinner("Testing live Gemini API connection…"):
+                        probe = test_gemini_connection(clean_k)
+                    sig_k = hashlib.sha256(clean_k.encode("utf-8")).hexdigest()[:12]
+                    st.session_state["gemini_conn_status"] = {**probe, "key_sig": sig_k}
+                    if probe["ok"]:
+                        st.session_state["GEMINI_API_KEY"] = clean_k
+                        st.session_state["custom_gemini_key"] = clean_k
+                        if save_to_local_file:
+                            try:
+                                sec_dir = os.path.join(ROOT, ".streamlit")
+                                os.makedirs(sec_dir, exist_ok=True)
+                                sec_file = os.path.join(sec_dir, "secrets.toml")
+                                with open(sec_file, "w", encoding="utf-8") as sf:
+                                    sf.write(f'# SkillMatch Streamlit Secrets\nGEMINI_API_KEY = "{clean_k}"\n')
+                            except Exception:
+                                pass
+                        st.success(f"✅ Connected live to `{probe['model']}`!")
+                        st.rerun()
                     else:
-                        st.success("✅ Live Gemini Key Activated!")
-                    st.rerun()
+                        st.error(f"❌ Connection failed: {probe['error']}")
         with c_act2:
             if creds["is_configured"]:
                 if st.button("🔄 Reset to Local AI", use_container_width=True):
                     st.session_state.pop("GEMINI_API_KEY", None)
                     st.session_state.pop("custom_gemini_key", None)
+                    st.session_state.pop("gemini_conn_status", None)
                     sec_file = os.path.join(ROOT, ".streamlit", "secrets.toml")
                     if os.path.exists(sec_file):
                         try:
@@ -117,12 +144,24 @@ with st.sidebar:
                     st.success("Switched to Built-in Local AI.")
                     st.rerun()
 
-        st.caption("Get a free key at [Google AI Studio](https://aistudio.google.com/app/apikey). You can also configure it in `.streamlit/secrets.toml`.")
+        if creds["provider"] == "gemini" and creds.get("gemini_key"):
+            if st.button("🔌 Test Live Gemini API", use_container_width=True):
+                with st.spinner("Sending live probe to Google Gemini…"):
+                    probe = test_gemini_connection(creds["gemini_key"])
+                st.session_state["gemini_conn_status"] = {**probe, "key_sig": key_sig}
+                st.rerun()
+
+        st.caption("Get a free key at [Google AI Studio](https://aistudio.google.com/app/apikey). Configure in `.streamlit/secrets.toml`, Streamlit Cloud Secrets, or `GEMINI_API_KEY` env var.")
 
 
 # ── Welcome Banner with Personalized Context ──────────────────────────────────
 greeting_name = f", <strong>{student_name}</strong>" if student_name else ""
-mode_tag = "🟢 <strong>Live Cloud AI Active</strong>" if creds["is_configured"] else "⚡ <strong>Built-in Local Career AI Active</strong> (Zero API Key Required)"
+if creds["provider"] == "gemini" and conn_state and conn_state.get("ok"):
+    mode_tag = f"🟢 <strong>Gemini Live Connected</strong> ({conn_state.get('model')})"
+elif creds["is_configured"] and creds["provider"] == "openai":
+    mode_tag = "🟢 <strong>OpenAI Live AI Active</strong>"
+else:
+    mode_tag = "⚡ <strong>Built-in Local Career AI Active</strong> (Fallback Ready)"
 
 st.markdown(f"""
 <div class="glass-card" style="padding:1rem 1.4rem; margin-bottom:1.2rem; border-left:3px solid #00F5D4;">

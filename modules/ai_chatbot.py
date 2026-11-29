@@ -41,7 +41,71 @@ class GeminiServiceUnavailableError(GeminiApiException):
     pass
 
 
-# ── API Key Validation Helper ─────────────────────────────────────────────────
+# ── API Key Validation & Redaction Helpers ───────────────────────────────────
+
+def redact_api_key(text: str, api_key: Optional[str] = None) -> str:
+    """Scrub any API key or Google AIzaSy token from error strings and logs."""
+    out = str(text or "")
+    if api_key and str(api_key).strip():
+        out = out.replace(str(api_key).strip(), "[REDACTED_KEY]")
+    import re
+    out = re.sub(r"AIza[0-9A-Za-z_\-]{12,}", "[REDACTED_KEY]", out)
+    out = re.sub(r"([?&]key=)[^&\s\"']+", r"\1[REDACTED_KEY]", out, flags=re.IGNORECASE)
+    return out
+
+
+def _read_secrets_toml_fallback() -> Dict[str, Optional[str]]:
+    """
+    Directly inspect local `.streamlit/secrets.toml` (project root and user home)
+    as a fallback when running scripts outside Streamlit's runtime or before secrets reload.
+    """
+    found: Dict[str, Optional[str]] = {"gemini": None, "openai": None}
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    candidate_paths = [
+        os.path.join(project_root, ".streamlit", "secrets.toml"),
+        os.path.join(os.path.expanduser("~"), ".streamlit", "secrets.toml"),
+    ]
+    for path in candidate_paths:
+        if not os.path.isfile(path):
+            continue
+        try:
+            data: Dict[str, Any] = {}
+            try:
+                import tomllib  # Python 3.11+
+                with open(path, "rb") as f:
+                    data = tomllib.load(f)
+            except Exception:
+                with open(path, "r", encoding="utf-8", errors="replace") as f:
+                    for raw_line in f:
+                        line = raw_line.split("#", 1)[0].strip()
+                        if "=" in line:
+                            k, v = line.split("=", 1)
+                            data[k.strip()] = v.strip().strip('"').strip("'")
+
+            if not found["gemini"]:
+                g_val = (
+                    data.get("GEMINI_API_KEY")
+                    or data.get("GOOGLE_API_KEY")
+                    or (data.get("gemini", {}).get("api_key") if isinstance(data.get("gemini"), dict) else None)
+                    or (data.get("general", {}).get("GEMINI_API_KEY") if isinstance(data.get("general"), dict) else None)
+                    or (data.get("api_keys", {}).get("GEMINI_API_KEY") if isinstance(data.get("api_keys"), dict) else None)
+                )
+                if g_val:
+                    found["gemini"] = str(g_val).strip().strip('"').strip("'")
+            if not found["openai"]:
+                o_val = (
+                    data.get("OPENAI_API_KEY")
+                    or (data.get("openai", {}).get("api_key") if isinstance(data.get("openai"), dict) else None)
+                    or (data.get("api_keys", {}).get("OPENAI_API_KEY") if isinstance(data.get("api_keys"), dict) else None)
+                )
+                if o_val:
+                    found["openai"] = str(o_val).strip().strip('"').strip("'")
+        except Exception:
+            continue
+        if found["gemini"] and found["openai"]:
+            break
+    return found
+
 
 def is_plausible_gemini_key(key: Optional[str]) -> bool:
     """
@@ -87,11 +151,14 @@ def get_api_credentials() -> Dict[str, Optional[str]]:
     Retrieve AI API key securely in order of precedence:
     1. Session state ('GEMINI_API_KEY' or 'custom_gemini_key')
     2. Streamlit secrets (.streamlit/secrets.toml or Streamlit Cloud Secrets)
-    3. Environment variables
+    3. Direct `.streamlit/secrets.toml` file fallback (project root or user home)
+    4. Environment variables (`GEMINI_API_KEY` or `GOOGLE_API_KEY`)
     Validates key format before declaring is_configured=True.
     """
     gemini_key = None
     openai_key = None
+    gemini_source = None
+    openai_source = None
 
     # 1. Check session state override
     if hasattr(st, "session_state"):
@@ -99,8 +166,12 @@ def get_api_credentials() -> Dict[str, Optional[str]]:
         openai_key = st.session_state.get("OPENAI_API_KEY") or st.session_state.get("custom_openai_key")
         if gemini_key:
             gemini_key = str(gemini_key).strip().strip('"').strip("'")
+            if gemini_key:
+                gemini_source = "session_state"
         if openai_key:
             openai_key = str(openai_key).strip().strip('"').strip("'")
+            if openai_key:
+                openai_source = "session_state"
 
     # 2. Check Streamlit secrets
     if not gemini_key or not openai_key:
@@ -112,39 +183,68 @@ def get_api_credentials() -> Dict[str, Optional[str]]:
                         or st.secrets.get("GOOGLE_API_KEY")
                         or (st.secrets.get("gemini", {}).get("api_key") if isinstance(st.secrets.get("gemini"), dict) else None)
                         or (st.secrets.get("general", {}).get("GEMINI_API_KEY") if isinstance(st.secrets.get("general"), dict) else None)
+                        or (st.secrets.get("api_keys", {}).get("GEMINI_API_KEY") if isinstance(st.secrets.get("api_keys"), dict) else None)
                     )
                     if raw_g:
                         gemini_key = str(raw_g).strip().strip('"').strip("'")
+                        if gemini_key:
+                            gemini_source = "streamlit_secrets"
                 if not openai_key:
                     raw_o = (
                         st.secrets.get("OPENAI_API_KEY")
                         or (st.secrets.get("openai", {}).get("api_key") if isinstance(st.secrets.get("openai"), dict) else None)
+                        or (st.secrets.get("api_keys", {}).get("OPENAI_API_KEY") if isinstance(st.secrets.get("api_keys"), dict) else None)
                     )
                     if raw_o:
                         openai_key = str(raw_o).strip().strip('"').strip("'")
+                        if openai_key:
+                            openai_source = "streamlit_secrets"
         except Exception:
             pass
 
-    # 3. Check environment variables
+    # 3. Direct TOML file fallback (.streamlit/secrets.toml in project or home dir)
+    if not gemini_key or not openai_key:
+        file_keys = _read_secrets_toml_fallback()
+        if not gemini_key and file_keys.get("gemini"):
+            gemini_key = file_keys["gemini"]
+            gemini_source = "secrets_toml_file"
+        if not openai_key and file_keys.get("openai"):
+            openai_key = file_keys["openai"]
+            openai_source = "secrets_toml_file"
+
+    # 4. Check environment variables
     if not gemini_key:
         raw_env_g = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
         if raw_env_g:
             gemini_key = str(raw_env_g).strip().strip('"').strip("'")
+            if gemini_key:
+                gemini_source = "environment"
     if not openai_key:
         raw_env_o = os.environ.get("OPENAI_API_KEY")
         if raw_env_o:
             openai_key = str(raw_env_o).strip().strip('"').strip("'")
+            if openai_key:
+                openai_source = "environment"
 
     provider = None
     active_key = None
+    active_source = None
 
     # Validate plausibility
     if is_plausible_gemini_key(gemini_key):
         provider = "gemini"
         active_key = gemini_key
+        active_source = gemini_source
     elif is_plausible_openai_key(openai_key):
         provider = "openai"
         active_key = openai_key
+        active_source = openai_source
+
+    masked_preview = None
+    if active_key and len(active_key) >= 10:
+        masked_preview = f"{active_key[:6]}...{active_key[-4:]}"
+    elif active_key:
+        masked_preview = "***"
 
     return {
         "provider": provider,
@@ -152,6 +252,8 @@ def get_api_credentials() -> Dict[str, Optional[str]]:
         "gemini_key": active_key if provider == "gemini" else None,
         "openai_key": active_key if provider == "openai" else None,
         "is_configured": active_key is not None,
+        "source": active_source,
+        "masked_key": masked_preview,
     }
 
 
@@ -534,48 +636,210 @@ Feel free to ask any specific question about programming, technology stacks, or 
 
 # ── Cloud LLM API Calls ───────────────────────────────────────────────────────
 
+GEMINI_CHAT_MODELS = [
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.7-flash",
+    "gemini-3.6-flash",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
+]
+
+
+def _extract_gemini_text(data: Dict[str, Any]) -> str:
+    """Safely extract combined text from a Gemini generateContent JSON payload."""
+    if not isinstance(data, dict):
+        return ""
+    candidates = data.get("candidates", [])
+    if not candidates or not isinstance(candidates, list):
+        return ""
+    parts = candidates[0].get("content", {}).get("parts", [])
+    if not parts or not isinstance(parts, list):
+        return ""
+    return "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict) and p.get("text")).strip()
+
+
+def discover_supported_gemini_models(api_key: str, timeout: float = 12.0) -> List[str]:
+    """
+    Query Google Gemini REST `/v1beta/models` (header auth only) to dynamically discover
+    available `generateContent` models for this API key if default names return 404.
+    """
+    if not is_plausible_gemini_key(api_key):
+        return []
+    url = "https://generativelanguage.googleapis.com/v1beta/models"
+    try:
+        resp = requests.get(
+            url,
+            headers={"X-goog-api-key": api_key.strip()},
+            timeout=timeout,
+        )
+        if resp.status_code != 200:
+            return []
+        models_raw = resp.json().get("models", [])
+        usable: List[str] = []
+        for item in models_raw:
+            methods = item.get("supportedGenerationMethods") or []
+            name = str(item.get("name", ""))
+            if "generateContent" in methods and name.startswith("models/"):
+                short = name.split("/", 1)[1]
+                if "gemini" in short.lower() and "tts" not in short.lower() and "image" not in short.lower():
+                    usable.append(short)
+        # Prefer flash models first for speed
+        usable.sort(key=lambda m: (0 if "flash" in m.lower() else 1, m))
+        return usable[:8]
+    except Exception:
+        return []
+
+
+def test_gemini_connection(api_key: str) -> Dict[str, Any]:
+    """
+    Test live Gemini API connectivity with a minimal `generateContent` request using
+    `X-goog-api-key` header authentication (never query string URL parameters).
+    Returns {"ok": bool, "model": str, "reply": str, "error": str, "status_code": int|None}.
+    """
+    clean_key = str(api_key or "").strip().strip('"').strip("'")
+    if not is_plausible_gemini_key(clean_key):
+        return {
+            "ok": False,
+            "model": "",
+            "reply": "",
+            "error": "No valid Gemini API key found (expected 'AIzaSy...').",
+            "status_code": None,
+        }
+
+    headers = {
+        "Content-Type": "application/json",
+        "X-goog-api-key": clean_key,
+    }
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": "Reply cleanly with: OK"}]}],
+        "generationConfig": {"maxOutputTokens": 12, "temperature": 0.1},
+    }
+
+    tried: List[str] = []
+    candidates_to_try = list(GEMINI_CHAT_MODELS)
+    discovered_checked = False
+    last_status: Optional[int] = None
+    last_err = ""
+
+    idx = 0
+    while idx < len(candidates_to_try):
+        model = candidates_to_try[idx]
+        idx += 1
+        if model in tried:
+            continue
+        tried.append(model)
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        try:
+            resp = requests.post(url, headers=headers, json=payload, timeout=15)
+            last_status = resp.status_code
+            if resp.status_code == 200:
+                reply_txt = _extract_gemini_text(resp.json())
+                if reply_txt:
+                    return {
+                        "ok": True,
+                        "model": model,
+                        "reply": reply_txt,
+                        "error": "",
+                        "status_code": 200,
+                    }
+                last_err = f"Model {model} returned an empty response."
+            elif resp.status_code in (400, 401, 403):
+                try:
+                    err_msg = resp.json().get("error", {}).get("message", resp.text[:220])
+                except Exception:
+                    err_msg = resp.text[:220]
+                return {
+                    "ok": False,
+                    "model": model,
+                    "reply": "",
+                    "error": redact_api_key(err_msg, clean_key),
+                    "status_code": resp.status_code,
+                }
+            elif resp.status_code == 429:
+                return {
+                    "ok": False,
+                    "model": model,
+                    "reply": "",
+                    "error": "Rate limit or quota exceeded (HTTP 429). Wait briefly or verify billing/tier.",
+                    "status_code": 429,
+                }
+            elif resp.status_code == 404:
+                last_err = f"Model '{model}' not available on this key (HTTP 404)."
+                if not discovered_checked:
+                    discovered_checked = True
+                    for dm in discover_supported_gemini_models(clean_key):
+                        if dm not in candidates_to_try:
+                            candidates_to_try.append(dm)
+            else:
+                last_err = redact_api_key(f"HTTP {resp.status_code}: {resp.text[:160]}", clean_key)
+        except requests.exceptions.RequestException as exc:
+            return {
+                "ok": False,
+                "model": model,
+                "reply": "",
+                "error": redact_api_key(f"Network error contacting Gemini API: {exc}", clean_key),
+                "status_code": None,
+            }
+
+    return {
+        "ok": False,
+        "model": "",
+        "reply": "",
+        "error": last_err or "No supported Gemini model responded.",
+        "status_code": last_status,
+    }
+
+
 def call_gemini_api(api_key: str, messages: List[Dict[str, str]], system_prompt: str) -> str:
     """
-    Call Google Gemini REST API directly using modern supported endpoints.
-    Tries gemini-flash-lite-latest first, then gemini-3.5-flash-lite, gemini-3.1-flash-lite, and gemini-flash-latest.
-    Properly classifies and raises specific GeminiApiExceptions for clean upstream handling.
+    Call Google Gemini REST API directly using current supported endpoints (`v1beta`).
+    Uses `X-goog-api-key` header auth, supports dynamic model discovery if default models return 404,
+    and raises classified GeminiApiExceptions without ever leaking credentials.
     """
-    # Supported Google Gemini models in order of availability and speed (Nov 2026)
-    models = [
-        "gemini-flash-lite-latest",
-        "gemini-3.5-flash-lite",
-        "gemini-3.1-flash-lite",
-        "gemini-flash-latest",
-    ]
+    clean_key = str(api_key or "").strip().strip('"').strip("'")
+    models = list(GEMINI_CHAT_MODELS)
 
     contents = []
     for m in messages:
-        role = "user" if m["role"] == "user" else "model"
-        contents.append({
-            "role": role,
-            "parts": [{"text": m["content"]}]
-        })
+        role = "user" if m.get("role") == "user" else "model"
+        txt = str(m.get("content", "")).strip()
+        if txt:
+            contents.append({
+                "role": role,
+                "parts": [{"text": txt}],
+            })
 
-    payload = {
-        "contents": contents,
-        "systemInstruction": {
-            "parts": [{"text": system_prompt}]
-        },
+    payload: Dict[str, Any] = {
+        "contents": contents or [{"role": "user", "parts": [{"text": "Hello"}]}],
         "generationConfig": {
             "temperature": 0.7,
             "topP": 0.95,
             "maxOutputTokens": 1024,
-        }
+        },
     }
+    if system_prompt and str(system_prompt).strip():
+        payload["systemInstruction"] = {
+            "parts": [{"text": str(system_prompt).strip()}]
+        }
 
     headers = {
         "Content-Type": "application/json",
-        "X-goog-api-key": api_key,
+        "X-goog-api-key": clean_key,
     }
-    last_status = None
+    last_status: Optional[int] = None
     last_err_text = ""
+    tried: List[str] = []
+    discovered_checked = False
 
-    for model_name in models:
+    idx = 0
+    while idx < len(models):
+        model_name = models[idx]
+        idx += 1
+        if model_name in tried:
+            continue
+        tried.append(model_name)
+
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
         try:
             resp = requests.post(url, headers=headers, json=payload, timeout=20)
@@ -583,24 +847,32 @@ def call_gemini_api(api_key: str, messages: List[Dict[str, str]], system_prompt:
 
             if resp.status_code == 200:
                 data = resp.json()
-                candidates = data.get("candidates", [])
-                if candidates:
-                    parts = candidates[0].get("content", {}).get("parts", [])
-                    if parts:
-                        return parts[0].get("text", "")
+                text_out = _extract_gemini_text(data)
+                if text_out:
+                    return text_out
+                # Handle safety / empty blocks clearly rather than crashing or hanging silently
+                block_reason = data.get("promptFeedback", {}).get("blockReason")
+                if block_reason:
+                    last_err_text = f"Prompt blocked by safety filter ({block_reason})."
+                else:
+                    last_err_text = f"Model {model_name} returned empty content."
             else:
-                last_err_text = resp.text
-                # If error is invalid API key, fail immediately across all models
+                last_err_text = redact_api_key(resp.text[:300], clean_key)
                 try:
                     err_json = resp.json().get("error", {})
                     err_msg = str(err_json.get("message", "")).lower()
                     err_status = str(err_json.get("status", "")).upper()
-                    if resp.status_code == 400 and ("api_key_invalid" in err_msg or "invalid" in err_msg or err_status == "INVALID_ARGUMENT"):
+                    if resp.status_code == 400 and ("api_key_invalid" in err_msg or "api key" in err_msg or err_status == "INVALID_ARGUMENT"):
                         raise GeminiApiKeyInvalidError("Google Gemini API key is invalid or not recognized.")
                     elif resp.status_code == 429 or "resource_exhausted" in err_msg or err_status == "RESOURCE_EXHAUSTED":
                         raise GeminiQuotaExceededError("Google Gemini API quota or rate limit exceeded.")
-                    elif resp.status_code == 403 or err_status == "PERMISSION_DENIED":
+                    elif resp.status_code in (401, 403) or err_status == "PERMISSION_DENIED":
                         raise GeminiPermissionError("Google Gemini API permission denied.")
+                    elif resp.status_code == 404 and not discovered_checked:
+                        discovered_checked = True
+                        for dm in discover_supported_gemini_models(clean_key):
+                            if dm not in models:
+                                models.append(dm)
                 except (GeminiApiKeyInvalidError, GeminiQuotaExceededError, GeminiPermissionError):
                     raise
                 except Exception:
@@ -609,19 +881,22 @@ def call_gemini_api(api_key: str, messages: List[Dict[str, str]], system_prompt:
         except (GeminiApiKeyInvalidError, GeminiQuotaExceededError, GeminiPermissionError):
             raise
         except requests.exceptions.RequestException as req_err:
-            last_err_text = str(req_err)
+            last_err_text = redact_api_key(str(req_err), clean_key)
 
-    # Classify final error state
-    if last_status == 400 or "api_key_invalid" in last_err_text.lower():
+    # Classify final error state safely
+    low_err = last_err_text.lower()
+    if last_status == 400 or "api_key_invalid" in low_err:
         raise GeminiApiKeyInvalidError("Google Gemini API key is invalid or expired.")
     elif last_status == 429:
         raise GeminiQuotaExceededError("Google Gemini API quota reached.")
-    elif last_status == 403:
+    elif last_status in (401, 403):
         raise GeminiPermissionError("Google Gemini access forbidden.")
     elif last_status and last_status >= 500:
         raise GeminiServiceUnavailableError("Google Gemini servers temporarily unavailable.")
 
-    raise GeminiServiceUnavailableError("Unable to reach Google Gemini services.")
+    raise GeminiServiceUnavailableError(
+        redact_api_key(last_err_text or "Unable to reach Google Gemini services.", clean_key)
+    )
 
 
 def call_openai_api(api_key: str, messages: List[Dict[str, str]], system_prompt: str) -> str:

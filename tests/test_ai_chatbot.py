@@ -192,3 +192,72 @@ def test_invalid_api_key_graceful_fallback(sample_student_id, monkeypatch):
     finally:
         del st.session_state["GEMINI_API_KEY"]
 
+
+def test_redact_api_key_removes_secrets():
+    from modules.ai_chatbot import redact_api_key
+
+    secret = "AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz123456"
+    raw = f"Request failed for https://example.com?key={secret} with token {secret}"
+    scrubbed = redact_api_key(raw, secret)
+    assert secret not in scrubbed
+    assert "[REDACTED_KEY]" in scrubbed
+
+
+def test_gemini_connection_and_404_discovery(monkeypatch):
+    from modules.ai_chatbot import test_gemini_connection
+    import requests
+
+    class MockResp:
+        def __init__(self, code, payload):
+            self.status_code = code
+            self._payload = payload
+            self.text = str(payload)
+
+        def json(self):
+            return self._payload
+
+    calls = {"post": 0}
+
+    def fake_get(url, headers=None, timeout=None):
+        assert "key=" not in url
+        assert headers and "X-goog-api-key" in headers
+        return MockResp(200, {
+            "models": [{
+                "name": "models/gemini-3.9-flash-custom",
+                "supportedGenerationMethods": ["generateContent"],
+            }]
+        })
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        assert "key=" not in url
+        assert headers and "X-goog-api-key" in headers
+        calls["post"] += 1
+        if "gemini-3.9-flash-custom" in url:
+            return MockResp(200, {"candidates": [{"content": {"parts": [{"text": "OK"}]}}]})
+        return MockResp(404, {"error": {"message": "Model not found"}})
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    monkeypatch.setattr(requests, "post", fake_post)
+
+    res = test_gemini_connection("AIzaSyFakeKeyForUnitTesting1234567890")
+    assert res["ok"] is True
+    assert res["model"] == "gemini-3.9-flash-custom"
+    assert res["reply"] == "OK"
+
+
+def test_gemini_connection_network_error_never_leaks_key(monkeypatch):
+    from modules.ai_chatbot import test_gemini_connection
+    import requests
+
+    secret = "AIzaSySecretKeyShouldNotLeak123456789"
+
+    def fake_post(*args, **kwargs):
+        raise requests.exceptions.ConnectionError(f"Connection aborted for {secret}")
+
+    monkeypatch.setattr(requests, "post", fake_post)
+    res = test_gemini_connection(secret)
+    assert res["ok"] is False
+    assert secret not in res["error"]
+    assert "[REDACTED_KEY]" in res["error"]
+
+

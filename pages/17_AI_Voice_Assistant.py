@@ -13,7 +13,7 @@ import base64
 import hashlib
 import html
 import json
-import os
+import os  
 import sys
 from datetime import datetime
 
@@ -36,7 +36,7 @@ from assets.mic_component import render_smart_mic_recorder
 from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, render_futuristic_footer
 inject_premium_ui("voice")
 
-from modules.ai_chatbot import get_api_credentials, is_plausible_gemini_key
+from modules.ai_chatbot import get_api_credentials, is_plausible_gemini_key, test_gemini_connection
 from modules.student_registration import get_student_by_id, get_student_skills
 from modules.voice_assistant import (
     SUPPORTED_LANGUAGES,
@@ -56,6 +56,7 @@ for k, default in [
     ("voice_input_ver", 0),
     ("voice_stt_engine", ""),
     ("voice_stt_error", ""),
+    ("voice_stt_gemini_warn", ""),
     ("voice_last_audio_hash", ""),
     ("voice_last_comp_nonce", 0),
     ("voice_last_telemetry", None),
@@ -83,6 +84,15 @@ student_skills = [s["skill_name"] for s in get_student_skills(student_id)] if st
 
 creds = get_api_credentials()
 gemini_key = creds.get("gemini_key") or ""
+gemini_sig = hashlib.sha256(gemini_key.encode("utf-8")).hexdigest()[:12] if gemini_key else ""
+gemini_conn = st.session_state.get("gemini_conn_status")
+if gemini_conn and gemini_conn.get("key_sig") != gemini_sig:
+    gemini_conn = None
+elif gemini_key and gemini_conn is None and "PYTEST_CURRENT_TEST" not in os.environ:
+    probe = test_gemini_connection(gemini_key)
+    gemini_conn = {**probe, "key_sig": gemini_sig}
+    st.session_state["gemini_conn_status"] = gemini_conn
+gemini_live_ok = bool(gemini_key and gemini_conn and gemini_conn.get("ok"))
 
 # ── Sidebar Controls & API Settings ───────────────────────────────────────────
 with st.sidebar:
@@ -105,12 +115,18 @@ with st.sidebar:
     )
 
     st.markdown("---")
-    if gemini_key:
-        st.success("🟢 Gemini Live STT & AI Active")
+    if gemini_live_ok:
+        src_lbl = creds.get("source") or "secrets"
+        st.success(f"🟢 Gemini Verified Live (`{gemini_conn.get('model')}` · `{src_lbl}`)")
+    elif gemini_key and gemini_conn and not gemini_conn.get("ok"):
+        st.error(f"🔴 Gemini Error: {gemini_conn.get('error')}")
+        st.info("⚡ Free Speech Recognition + Built-in AI Fallback Active")
+    elif gemini_key:
+        st.warning("🟡 Gemini Key Loaded (Unverified) — Click Test below")
     else:
         st.info("⚡ Free Speech Recognition + Built-in AI Active (Add Gemini Key below for Gemini STT & Gemini Career Chat)")
 
-    with st.expander("⚙️ Configure Gemini API Key", expanded=not bool(gemini_key)):
+    with st.expander("⚙️ Configure Gemini API Key", expanded=not bool(gemini_live_ok)):
         st.caption("Required for Gemini multimodal Telugu/English Speech-to-Text & Gemini AI reasoning:")
         new_key = st.text_input(
             "Gemini API Key",
@@ -122,27 +138,42 @@ with st.sidebar:
         save_sec = st.checkbox("Save to `.streamlit/secrets.toml`", value=True, key="voice_save_secrets")
         c_k1, c_k2 = st.columns(2)
         with c_k1:
-            if st.button("💾 Activate", key="voice_activate_key", width="stretch"):
+            if st.button("💾 Verify & Activate", key="voice_activate_key", width="stretch"):
                 clean_k = new_key.strip().strip('"').strip("'")
                 if not is_plausible_gemini_key(clean_k):
                     st.error("Enter a valid Google Gemini API key (e.g., AIzaSy...).")
                 else:
-                    st.session_state["GEMINI_API_KEY"] = clean_k
-                    st.session_state["custom_gemini_key"] = clean_k
-                    if save_sec:
-                        try:
-                            sec_dir = os.path.join(ROOT, ".streamlit")
-                            os.makedirs(sec_dir, exist_ok=True)
-                            with open(os.path.join(sec_dir, "secrets.toml"), "w", encoding="utf-8") as sf:
-                                sf.write(f'# SkillMatch Streamlit Secrets\nGEMINI_API_KEY = "{clean_k}"\n')
-                        except Exception:
-                            pass
-                    st.success("Activated!")
-                    st.rerun()
+                    with st.spinner("Testing Gemini API connectivity…"):
+                        probe = test_gemini_connection(clean_k)
+                    sig_k = hashlib.sha256(clean_k.encode("utf-8")).hexdigest()[:12]
+                    st.session_state["gemini_conn_status"] = {**probe, "key_sig": sig_k}
+                    if probe["ok"]:
+                        st.session_state["GEMINI_API_KEY"] = clean_k
+                        st.session_state["custom_gemini_key"] = clean_k
+                        if save_sec:
+                            try:
+                                sec_dir = os.path.join(ROOT, ".streamlit")
+                                os.makedirs(sec_dir, exist_ok=True)
+                                with open(os.path.join(sec_dir, "secrets.toml"), "w", encoding="utf-8") as sf:
+                                    sf.write(f'# SkillMatch Streamlit Secrets\nGEMINI_API_KEY = "{clean_k}"\n')
+                            except Exception:
+                                pass
+                        st.success(f"Connected live to `{probe['model']}`!")
+                        st.rerun()
+                    else:
+                        st.error(f"Gemini test failed: {probe['error']}")
         with c_k2:
             if gemini_key and st.button("🔄 Reset", key="voice_reset_key", width="stretch"):
                 st.session_state.pop("GEMINI_API_KEY", None)
                 st.session_state.pop("custom_gemini_key", None)
+                st.session_state.pop("gemini_conn_status", None)
+                st.rerun()
+
+        if gemini_key:
+            if st.button("🔌 Test Gemini Connection", key="voice_test_conn", width="stretch"):
+                with st.spinner("Sending live probe to Google Gemini…"):
+                    probe = test_gemini_connection(gemini_key)
+                st.session_state["gemini_conn_status"] = {**probe, "key_sig": gemini_sig}
                 st.rerun()
 
     st.markdown("---")
@@ -161,6 +192,13 @@ is_telugu = lang_code == "te"
 speech_locale = "te-IN" if is_telugu else "en-IN"
 
 # ── Top Language & Mic Permission Notice ──────────────────────────────────────
+if gemini_live_ok:
+    mode_badge_html = f"🟢 Gemini Live ({html.escape(str(gemini_conn.get('model') or 'Flash'))}) + STT"
+elif gemini_key and gemini_conn and not gemini_conn.get("ok"):
+    mode_badge_html = "🔴 Gemini Offline · Fallback AI"
+else:
+    mode_badge_html = "⚡ Free STT + Built-in AI"
+
 st.markdown(f"""
 <div class="glass-card" style="padding:0.95rem 1.3rem; border-left:4px solid #00D4FF; margin-bottom:1rem;
      display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
@@ -175,7 +213,7 @@ st.markdown(f"""
     <div>
         <span style="background:rgba(0,245,212,0.12); color:#00F5D4; border:1px solid rgba(0,245,212,0.3);
               padding:3px 10px; border-radius:14px; font-size:0.78rem; font-weight:700;">
-            {"🟢 Gemini Live STT + AI" if gemini_key else "⚡ Free STT + Built-in AI"}
+            {mode_badge_html}
         </span>
     </div>
 </div>
@@ -249,11 +287,13 @@ def _process_recorded_audio(
         st.session_state["voice_input_ver"] += 1
         st.session_state["voice_stt_engine"] = stt_res["engine"]
         st.session_state["voice_stt_error"] = ""
+        st.session_state["voice_stt_gemini_warn"] = stt_res.get("gemini_error", "")
         if ask_immediately:
             _submit_voice_question(stt_res["text"], stt_label=stt_res["engine"])
     else:
         st.session_state["voice_stt_engine"] = ""
         st.session_state["voice_stt_error"] = stt_res["error"]
+        st.session_state["voice_stt_gemini_warn"] = stt_res.get("gemini_error", "")
 
 
 # ── Local OS Microphone Diagnostics ───────────────────────────────────────────
@@ -442,6 +482,9 @@ with tab_live:
     if st.session_state["voice_stt_error"]:
         st.error(f"🎤 **Speech-to-Text Error:** {st.session_state['voice_stt_error']}")
 
+    if st.session_state.get("voice_stt_gemini_warn"):
+        st.warning(f"⚠️ **Gemini STT Fallback Notice:** {st.session_state['voice_stt_gemini_warn']}")
+
     if st.session_state["voice_recognized_text"]:
         st.success(
             f"📝 **Recognized Speech** ({st.session_state.get('voice_stt_engine') or 'Voice'}): "
@@ -506,6 +549,7 @@ with tab_live:
             st.session_state["voice_input_ver"] += 1
             st.session_state["voice_stt_engine"] = ""
             st.session_state["voice_stt_error"] = ""
+            st.session_state["voice_stt_gemini_warn"] = ""
             st.session_state["voice_last_telemetry"] = None
             st.session_state["voice_last_rec_bytes"] = b""
             st.session_state["voice_show_rec_replay"] = False

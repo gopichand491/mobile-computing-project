@@ -109,7 +109,7 @@ def _inject_parent_runtime(pending_cues: list) -> None:
                     var octV = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
                     var octEdges = [[0,2],[0,3],[0,4],[0,5],[1,2],[1,3],[1,4],[1,5],[2,4],[4,3],[3,5],[5,2]];
 
-                    var pCount = (width < 768) ? 18 : 42;
+                    var pCount = (width < 768) ? 12 : 28;
                     var parts = [];
                     var hues = ['#00D4FF', '#7B2FFF', '#FF2E93', '#00F5D4', '#FFD166'];
                     for (var i = 0; i < pCount; i++) {{
@@ -117,17 +117,19 @@ def _inject_parent_runtime(pending_cues: list) -> None:
                             x: Math.random(),
                             y: Math.random(),
                             z: 0.3 + Math.random() * 0.9,
-                            vy: -0.00025 - Math.random() * 0.00045,
-                            vx: (Math.random() - 0.5) * 0.0002,
-                            r: 1.2 + Math.random() * 2.4,
+                            vy: -0.0004 - Math.random() * 0.0006,
+                            vx: (Math.random() - 0.5) * 0.0003,
+                            r: 1.2 + Math.random() * 2.2,
                             c: hues[i % hues.length]
                         }});
                     }}
 
-                    var mx = 0.5, my = 0.5, t = 0;
-                    W.addEventListener('mousemove', function(e) {{
-                        mx = e.clientX / Math.max(1, width);
-                        my = e.clientY / Math.max(1, height);
+                    var mx = 0.5, my = 0.5, t = 0, lastBgTs = 0;
+                    W.addEventListener('pointermove', function(e) {{
+                        if (e.pointerType !== 'touch') {{
+                            mx = e.clientX / Math.max(1, width);
+                            my = e.clientY / Math.max(1, height);
+                        }}
                     }}, {{passive: true}});
 
                     function projectPoly(verts, edges, cx, cy, scale, rx, ry, strokeColor, nodeColor) {{
@@ -160,9 +162,10 @@ def _inject_parent_runtime(pending_cues: list) -> None:
                         }}
                     }}
 
-                    function animLoop() {{
-                        if (!D.hidden) {{
-                            t += 0.009;
+                    function animLoop(ts) {{
+                        if (!D.hidden && (!lastBgTs || ts - lastBgTs >= 32)) {{
+                            lastBgTs = ts;
+                            t += 0.015;
                             ctx.clearRect(0, 0, width, height);
 
                             // Floating 3D depth particles
@@ -175,7 +178,7 @@ def _inject_parent_runtime(pending_cues: list) -> None:
                                 if (p.x > 1.05) p.x = -0.05;
                                 var px = p.x * width + (mx - 0.5) * 18 * p.z;
                                 var py = p.y * height + (my - 0.5) * 18 * p.z;
-                                ctx.globalAlpha = 0.38 * p.z;
+                                ctx.globalAlpha = 0.36 * p.z;
                                 ctx.fillStyle = p.c;
                                 ctx.beginPath();
                                 ctx.arc(px, py, p.r, 0, Math.PI * 2);
@@ -195,7 +198,7 @@ def _inject_parent_runtime(pending_cues: list) -> None:
                     W.requestAnimationFrame(animLoop);
                 }}
 
-                // ── B. Custom GPU Neon Pointer + Ring + Canvas Trail & Click Ripples ──
+                // ── B. Custom Zero-Lag GPU Futuristic Arrow + Magnetic Ring + Trail & Ripples ──
                 var cursorDesktopCapable = !!(W.matchMedia && W.matchMedia('(hover: hover) and (pointer: fine)').matches && !reducedMotion);
                 W.__smCursorDesk = cursorDesktopCapable;
 
@@ -210,17 +213,31 @@ def _inject_parent_runtime(pending_cues: list) -> None:
 
                     var ptr = D.createElement('div');
                     ptr.id = 'sm-cursor-pointer';
-                    ptr.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-                        '<path d="M3 2L20 11.5L12.2 13.8L9.5 21.2L3 2Z" fill="url(#smPtrGrad)" stroke="#FFFFFF" stroke-width="1.4" stroke-linejoin="round"/>' +
-                        '<defs><linearGradient id="smPtrGrad" x1="3" y1="2" x2="20" y2="21" gradientUnits="userSpaceOnUse">' +
-                        '<stop offset="0%" stop-color="#00F5D4"/><stop offset="55%" stop-color="#00D4FF"/><stop offset="100%" stop-color="#7B2FFF"/>' +
-                        '</linearGradient></defs></svg>';
+                    ptr.innerHTML =
+                        '<svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+                        '<defs>' +
+                        '<radialGradient id="smTipHalo" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(5 5) scale(8)">' +
+                        '<stop offset="0%" stop-color="#00F5D4" stop-opacity="0.55"/><stop offset="100%" stop-color="#00D4FF" stop-opacity="0"/>' +
+                        '</radialGradient>' +
+                        '<linearGradient id="smPtrLeft" x1="3" y1="2" x2="14" y2="23" gradientUnits="userSpaceOnUse">' +
+                        '<stop offset="0%" stop-color="#00F5D4"/><stop offset="60%" stop-color="#00D4FF"/><stop offset="100%" stop-color="#4D7CFE"/>' +
+                        '</linearGradient>' +
+                        '<linearGradient id="smPtrRight" x1="3" y1="2" x2="23" y2="15" gradientUnits="userSpaceOnUse">' +
+                        '<stop offset="0%" stop-color="#38F9D7"/><stop offset="50%" stop-color="#7B2FFF"/><stop offset="100%" stop-color="#FF2E93"/>' +
+                        '</linearGradient>' +
+                        '</defs>' +
+                        '<circle cx="5" cy="5" r="7.5" fill="url(#smTipHalo)"/>' +
+                        '<path d="M3 2L11.6 24.5L13.5 14.5Z" fill="url(#smPtrLeft)"/>' +
+                        '<path d="M3 2L24.5 12.6L13.5 14.5Z" fill="url(#smPtrRight)"/>' +
+                        '<path d="M3 2L24.5 12.6L14.2 14.6L11.6 24.5L3 2Z" stroke="#ECFEFF" stroke-width="1.3" stroke-linejoin="round"/>' +
+                        '<circle cx="11.2" cy="11.2" r="1.45" fill="#FFFFFF"/>' +
+                        '</svg>';
                     D.body.appendChild(ptr);
 
                     var fxCtx = fxCanvas.getContext('2d');
                     var fxW = 0, fxH = 0;
                     function resizeFx() {{
-                        var dpr = Math.min(2, W.devicePixelRatio || 1);
+                        var dpr = Math.min(1.5, W.devicePixelRatio || 1);
                         fxW = W.innerWidth || 1280;
                         fxH = W.innerHeight || 720;
                         fxCanvas.width = Math.round(fxW * dpr);
@@ -232,159 +249,200 @@ def _inject_parent_runtime(pending_cues: list) -> None:
 
                     var trail = [];
                     var ripples = [];
-                    var trailHues = ['#00D4FF', '#00F5D4', '#7B2FFF', '#FF2E93'];
-                    var tx = -200, ty = -200, rx = -200, ry = -200;
-                    var visible = false;
+                    var trailHues = ['#00F5D4', '#00D4FF', '#7B2FFF', '#FF2E93'];
+                    var stPtr = W.__smPtrState || {{ x: -200, y: -200, visible: false }};
+                    W.__smPtrState = stPtr;
+
+                    var tx = stPtr.x, ty = stPtr.y;
+                    var rx = tx, ry = ty;
+                    var lastSpawnX = tx, lastSpawnY = ty;
+                    var visible = !!stPtr.visible;
                     var suppressForText = false;
-                    var ringRaf = 0;
-                    var fxRaf = 0;
+                    var isHoverState = false;
+                    var isDownState = false;
+                    var pendingTarget = null;
+                    var lastCheckedTarget = null;
+                    var pointerDirty = visible;
+                    var mainRaf = 0;
                     var lastSpawn = 0;
 
                     function applyHoverClasses(tgt) {{
-                        if (!tgt || !tgt.closest) {{
+                        if (!tgt || tgt === lastCheckedTarget) return;
+                        lastCheckedTarget = tgt;
+                        if (!tgt.closest) {{
                             suppressForText = false;
-                            ring.classList.remove('is-hover');
-                            ptr.classList.remove('is-hover');
-                            return;
+                            isHoverState = false;
+                        }} else {{
+                            var isSelectBox = !!tgt.closest('[data-baseweb="select"], [role="combobox"], [role="listbox"]');
+                            var isNativeText = !isSelectBox && !!tgt.closest('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([readonly]), textarea, [contenteditable="true"]');
+                            var isInter = isSelectBox || !!tgt.closest('button, a, [role="button"], [role="tab"], [role="option"], .glass-card, .workflow-card, .career-card, .sm-badge-card, [data-testid="stMetric"], summary');
+                            suppressForText = isNativeText;
+                            isHoverState = !isNativeText && isInter;
                         }}
-                        var isNativeText = !!tgt.closest('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select, [contenteditable="true"]');
-                        var isInter = !!tgt.closest('button, a, [role="button"], [role="tab"], .glass-card, .workflow-card, .career-card, .sm-badge-card, summary');
-                        suppressForText = isNativeText;
-                        ring.classList.toggle('is-hover', !isNativeText && isInter);
-                        ptr.classList.toggle('is-hover', !isNativeText && isInter);
+                        ring.classList.toggle('is-hover', isHoverState);
+                        ptr.classList.toggle('is-hover', isHoverState);
                     }}
 
-                    function paintFx() {{
-                        fxRaf = 0;
-                        if (!fxCtx) return;
-                        fxCtx.clearRect(0, 0, fxW, fxH);
+                    function stepCursorFrame(now) {{
+                        mainRaf = 0;
+                        var keepRunning = false;
 
-                        for (var i = trail.length - 1; i >= 0; i--) {{
-                            var p = trail[i];
-                            p.x += p.vx;
-                            p.y += p.vy;
-                            p.alpha *= 0.88;
-                            p.r *= 0.96;
-                            if (p.alpha < 0.04) {{
-                                trail.splice(i, 1);
-                                continue;
+                        if (pointerDirty) {{
+                            pointerDirty = false;
+                            if (!visible) {{
+                                rx = tx;
+                                ry = ty;
                             }}
-                            fxCtx.globalAlpha = p.alpha;
-                            fxCtx.fillStyle = p.color;
-                            fxCtx.beginPath();
-                            fxCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-                            fxCtx.fill();
-                        }}
+                            visible = true;
+                            stPtr.x = tx;
+                            stPtr.y = ty;
+                            stPtr.visible = true;
+                            D.body.classList.add('sm-cursor-enabled');
+                            applyHoverClasses(pendingTarget);
 
-                        for (var j = ripples.length - 1; j >= 0; j--) {{
-                            var rp = ripples[j];
-                            rp.r += 3.2;
-                            rp.alpha *= 0.89;
-                            if (rp.alpha < 0.04) {{
-                                ripples.splice(j, 1);
-                                continue;
+                            var ptrScale = isDownState ? 0.88 : (isHoverState ? 1.12 : 1);
+                            ptr.style.transform = 'translate3d(' + tx + 'px,' + ty + 'px,0) scale(' + ptrScale + ')';
+                            var targetOp = suppressForText ? '0' : '1';
+                            if (ptr.style.opacity !== targetOp) ptr.style.opacity = targetOp;
+                            if (ring.style.opacity !== targetOp) ring.style.opacity = targetOp;
+
+                            if (!suppressForText) {{
+                                var moveDist = Math.hypot(tx - lastSpawnX, ty - lastSpawnY);
+                                if (moveDist > 5 && now - lastSpawn > 18) {{
+                                    lastSpawn = now;
+                                    lastSpawnX = tx;
+                                    lastSpawnY = ty;
+                                    if (trail.length >= 16) trail.shift();
+                                    trail.push({{
+                                        x: tx + 3,
+                                        y: ty + 3,
+                                        vx: (Math.random() - 0.5) * 0.55,
+                                        vy: (Math.random() - 0.5) * 0.55,
+                                        r: 2.0 + Math.random() * 1.4,
+                                        alpha: 0.78,
+                                        color: trailHues[(trail.length + Math.floor(tx)) % trailHues.length]
+                                    }});
+                                }}
                             }}
-                            fxCtx.globalAlpha = rp.alpha;
-                            fxCtx.strokeStyle = rp.color;
-                            fxCtx.lineWidth = 2;
-                            fxCtx.beginPath();
-                            fxCtx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
-                            fxCtx.stroke();
                         }}
-                        fxCtx.globalAlpha = 1;
 
-                        if (trail.length > 0 || ripples.length > 0) {{
-                            fxRaf = W.requestAnimationFrame(paintFx);
-                        }}
-                    }}
-
-                    function ensureFxLoop() {{
-                        if (!fxRaf) fxRaf = W.requestAnimationFrame(paintFx);
-                    }}
-
-                    function ringStep() {{
-                        ringRaf = 0;
+                        // Responsive magnetic ring (high-speed lerp + GPU scale — zero layout reflow)
                         var dx = tx - rx;
                         var dy = ty - ry;
-                        if (Math.abs(dx) < 0.25 && Math.abs(dy) < 0.25) {{
+                        if (Math.abs(dx) > 0.45 || Math.abs(dy) > 0.45) {{
+                            rx += dx * 0.65;
+                            ry += dy * 0.65;
+                            keepRunning = true;
+                        }} else {{
                             rx = tx;
                             ry = ty;
-                            ring.style.transform = 'translate3d(' + rx.toFixed(2) + 'px,' + ry.toFixed(2) + 'px,0)';
-                            return;
                         }}
-                        rx += dx * 0.30;
-                        ry += dy * 0.30;
-                        ring.style.transform = 'translate3d(' + rx.toFixed(2) + 'px,' + ry.toFixed(2) + 'px,0)';
-                        ringRaf = W.requestAnimationFrame(ringStep);
+                        var ringScale = isDownState ? 0.78 : (isHoverState ? 1.38 : 1);
+                        ring.style.transform = 'translate3d(' + rx.toFixed(1) + 'px,' + ry.toFixed(1) + 'px,0) scale(' + ringScale + ')';
+
+                        // Particle trail & click ripples on FX canvas
+                        if (fxCtx && (trail.length > 0 || ripples.length > 0)) {{
+                            fxCtx.clearRect(0, 0, fxW, fxH);
+                            for (var i = trail.length - 1; i >= 0; i--) {{
+                                var p = trail[i];
+                                p.x += p.vx;
+                                p.y += p.vy;
+                                p.alpha *= 0.84;
+                                p.r *= 0.94;
+                                if (p.alpha < 0.05) {{
+                                    trail.splice(i, 1);
+                                    continue;
+                                }}
+                                fxCtx.globalAlpha = p.alpha;
+                                fxCtx.fillStyle = p.color;
+                                fxCtx.beginPath();
+                                fxCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                                fxCtx.fill();
+                            }}
+                            for (var j = ripples.length - 1; j >= 0; j--) {{
+                                var rp = ripples[j];
+                                rp.r += 3.6;
+                                rp.alpha *= 0.87;
+                                if (rp.alpha < 0.04) {{
+                                    ripples.splice(j, 1);
+                                    continue;
+                                }}
+                                fxCtx.globalAlpha = rp.alpha;
+                                fxCtx.strokeStyle = rp.color;
+                                fxCtx.lineWidth = 2;
+                                fxCtx.beginPath();
+                                fxCtx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+                                fxCtx.stroke();
+                            }}
+                            fxCtx.globalAlpha = 1;
+                            if (trail.length > 0 || ripples.length > 0) keepRunning = true;
+                        }} else if (fxCtx) {{
+                            fxCtx.clearRect(0, 0, fxW, fxH);
+                        }}
+
+                        if (keepRunning) scheduleCursorFrame();
                     }}
 
-                    function moveCursorTo(cx, cy, tgt) {{
+                    function scheduleCursorFrame() {{
+                        if (!mainRaf) mainRaf = W.requestAnimationFrame(stepCursorFrame);
+                    }}
+
+                    function queueMove(cx, cy, tgt) {{
                         tx = cx;
                         ty = cy;
-                        if (!visible) {{
-                            rx = cx;
-                            ry = cy;
-                            ring.style.transform = 'translate3d(' + rx + 'px,' + ry + 'px,0)';
-                        }}
-                        visible = true;
-                        D.body.classList.add('sm-cursor-enabled');
-                        applyHoverClasses(tgt);
-
-                        ptr.style.transform = 'translate3d(' + tx + 'px,' + ty + 'px,0)';
-                        ptr.style.opacity = suppressForText ? '0' : '1';
-                        ring.style.opacity = suppressForText ? '0' : '1';
-
-                        if (!ringRaf) ringRaf = W.requestAnimationFrame(ringStep);
-
-                        var now = Date.now();
-                        if (!suppressForText && now - lastSpawn > 24) {{
-                            lastSpawn = now;
-                            if (trail.length > 26) trail.shift();
-                            trail.push({{
-                                x: tx,
-                                y: ty,
-                                vx: (Math.random() - 0.5) * 0.7,
-                                vy: (Math.random() - 0.5) * 0.7,
-                                r: 2.2 + Math.random() * 1.8,
-                                alpha: 0.72,
-                                color: trailHues[trail.length % trailHues.length]
-                            }});
-                            ensureFxLoop();
-                        }}
+                        pendingTarget = tgt || pendingTarget;
+                        pointerDirty = true;
+                        scheduleCursorFrame();
                     }}
 
                     function triggerRipple(cx, cy) {{
+                        isDownState = true;
                         ring.classList.add('is-down');
-                        setTimeout(function() {{ ring.classList.remove('is-down'); }}, 160);
-                        if (ripples.length > 6) ripples.shift();
-                        ripples.push({{ x: cx, y: cy, r: 6, alpha: 0.85, color: '#00D4FF' }});
-                        ripples.push({{ x: cx, y: cy, r: 2, alpha: 0.65, color: '#FF2E93' }});
-                        ensureFxLoop();
+                        if (ripples.length >= 6) ripples.shift();
+                        ripples.push({{ x: cx, y: cy, r: 6, alpha: 0.90, color: '#00F5D4' }});
+                        ripples.push({{ x: cx, y: cy, r: 2, alpha: 0.70, color: '#FF2E93' }});
+                        pointerDirty = true;
+                        scheduleCursorFrame();
+                        setTimeout(function() {{
+                            isDownState = false;
+                            ring.classList.remove('is-down');
+                            pointerDirty = true;
+                            scheduleCursorFrame();
+                        }}, 140);
                     }}
 
-                    W.__smRelayPointer = function(px, py, tgt) {{ moveCursorTo(px, py, tgt); }};
+                    W.__smRelayPointer = function(px, py, tgt) {{ queueMove(px, py, tgt); }};
                     W.__smRelayClick = function(px, py) {{ triggerRipple(px, py); }};
 
-                    D.addEventListener('pointermove', function(e) {{
+                    var moveEvtName = ('onpointerrawupdate' in W) ? 'pointerrawupdate' : 'pointermove';
+                    D.addEventListener(moveEvtName, function(e) {{
                         if (e.pointerType === 'touch') {{
                             visible = false;
+                            stPtr.visible = false;
                             D.body.classList.remove('sm-cursor-enabled');
                             ptr.style.opacity = '0';
                             ring.style.opacity = '0';
                             return;
                         }}
-                        moveCursorTo(e.clientX, e.clientY, e.target);
+                        queueMove(e.clientX, e.clientY, e.target);
                     }}, {{passive: true}});
+
+                    if (moveEvtName !== 'pointermove') {{
+                        D.addEventListener('pointermove', function(e) {{
+                            if (e.pointerType !== 'touch') queueMove(e.clientX, e.clientY, e.target);
+                        }}, {{passive: true}});
+                    }}
 
                     D.addEventListener('pointerdown', function(e) {{
                         if (e.pointerType === 'touch') return;
-                        moveCursorTo(e.clientX, e.clientY, e.target);
+                        queueMove(e.clientX, e.clientY, e.target);
                         triggerRipple(e.clientX, e.clientY);
                     }}, {{passive: true}});
 
                     D.documentElement.addEventListener('mouseleave', function(e) {{
                         if (!e.relatedTarget && !e.toElement) {{
                             visible = false;
+                            stPtr.visible = false;
                             ptr.style.opacity = '0';
                             ring.style.opacity = '0';
                         }}
@@ -392,9 +450,15 @@ def _inject_parent_runtime(pending_cues: list) -> None:
 
                     W.addEventListener('blur', function() {{
                         visible = false;
+                        stPtr.visible = false;
                         ptr.style.opacity = '0';
                         ring.style.opacity = '0';
                     }});
+
+                    if (visible && tx >= 0 && ty >= 0) {{
+                        D.body.classList.add('sm-cursor-enabled');
+                        scheduleCursorFrame();
+                    }}
                 }}
 
                 // ── C. Web Audio Futuristic Sound Engine + HUD ──
@@ -584,6 +648,9 @@ def _inject_parent_runtime(pending_cues: list) -> None:
 
                 W.__smEnsureUI = function() {{
                     if (W.__smCursorDesk) D.body.classList.add('sm-cursor-enabled');
+                    if (W.__smPtrState && W.__smPtrState.visible && W.__smRelayPointer) {{
+                        W.__smRelayPointer(W.__smPtrState.x, W.__smPtrState.y, null);
+                    }}
                     mountHud();
                     syncHud();
                 }};

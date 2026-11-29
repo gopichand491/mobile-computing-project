@@ -268,6 +268,22 @@ class TestVoiceChatContextAndFallbacks(unittest.TestCase):
         self.assertEqual(len(called_msgs), 3)
         self.assertEqual(called_msgs[0]["content"], "I know Python.")
 
+    @patch("modules.voice_assistant.synthesize_speech_detailed", return_value={"audio_bytes": b"ID3fakemp3bytes" + b"\x00" * 160, "valid": True, "error": ""})
+    @patch("modules.voice_assistant.call_gemini_api", return_value="మీ Python మరియు SQL నైపుణ్యాలకు Data Analyst కెరీర్ చాలా బాగుంటుంది.")
+    def test_telugu_gemini_voice_chat_and_sqlite_save(self, mock_gemini, mock_tts):
+        res = voice_chat(
+            transcript="నాకు ఏ కెరీర్ బాగుంటుంది?",
+            student_id=1,
+            language="Telugu (తెలుగు)",
+            api_key="AIzaSyFakeKeyForUnitTesting1234567890",
+            db_path=self.db_path,
+        )
+        self.assertEqual(res["source"], "gemini")
+        self.assertIn("Data Analyst", res["response_text"])
+        self.assertTrue(len(res["audio_bytes"]) > 128)
+        saved = get_voice_history(1, db_path=self.db_path)
+        self.assertTrue(any("నాకు ఏ కెరీర్ బాగుంటుంది?" in row["transcript"] for row in saved))
+
 
 class TestVoiceHelpersAndHistory(unittest.TestCase):
     def setUp(self):

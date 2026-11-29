@@ -27,6 +27,7 @@ import requests
 
 from database.db_connection import DB_PATH
 from modules.ai_chatbot import (
+    GEMINI_CHAT_MODELS,
     GeminiApiException,
     GeminiApiKeyInvalidError,
     GeminiPermissionError,
@@ -34,9 +35,11 @@ from modules.ai_chatbot import (
     GeminiServiceUnavailableError,
     build_student_context,
     call_gemini_api,
+    discover_supported_gemini_models,
     generate_local_ai_response,
     get_student_details_for_ai,
     is_plausible_gemini_key,
+    redact_api_key,
 )
 
 # ---------------------------------------------------------------------------
@@ -53,12 +56,7 @@ STT_LOCALES = {
     "te": "te-IN",
 }
 
-GEMINI_AUDIO_MODELS = [
-    "gemini-flash-lite-latest",
-    "gemini-3.5-flash-lite",
-    "gemini-3.1-flash-lite",
-    "gemini-flash-latest",
-]
+GEMINI_AUDIO_MODELS = list(GEMINI_CHAT_MODELS)
 
 
 def _clean_for_tts(text: str) -> str:
@@ -428,7 +426,7 @@ def synthesize_speech_detailed(
 
     mp3_bytes = b""
     last_err = ""
-    attempts = [("co.in", max(float(timeout_sec), 18.0)), (None, 12.0)]
+    attempts = [("com", min(float(timeout_sec), 12.0)), ("co.in", min(float(timeout_sec), 10.0))]
 
     for tld_try, try_timeout in attempts:
         executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
@@ -529,13 +527,24 @@ def _transcribe_audio_gemini_detailed(
     }
 
     last_error = "Gemini transcription did not succeed."
-    for model in GEMINI_AUDIO_MODELS:
+    models = list(GEMINI_AUDIO_MODELS)
+    tried: List[str] = []
+    discovered_checked = False
+    clean_key = str(api_key or "").strip().strip('"').strip("'")
+
+    idx = 0
+    while idx < len(models):
+        model = models[idx]
+        idx += 1
+        if model in tried:
+            continue
+        tried.append(model)
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         try:
             resp = requests.post(
                 url,
                 json=payload,
-                headers={"X-goog-api-key": api_key, "Content-Type": "application/json"},
+                headers={"X-goog-api-key": clean_key, "Content-Type": "application/json"},
                 timeout=25,
             )
             if resp.status_code == 200:
@@ -548,20 +557,30 @@ def _transcribe_audio_gemini_detailed(
                         return transcript, ""
                 last_error = f"Model {model} returned no audible speech."
             elif resp.status_code == 400:
-                err_msg = str(resp.json().get("error", {}).get("message", resp.text[:160]))
+                try:
+                    err_msg = str(resp.json().get("error", {}).get("message", resp.text[:160]))
+                except Exception:
+                    err_msg = resp.text[:160]
                 if "api_key" in err_msg.lower() or "api key" in err_msg.lower():
-                    return "", f"Gemini API key rejected (HTTP 400): {err_msg}"
-                last_error = f"Gemini HTTP 400 ({model}): {err_msg}"
-            elif resp.status_code == 403:
+                    return "", redact_api_key(f"Gemini API key rejected (HTTP 400): {err_msg}", clean_key)
+                last_error = redact_api_key(f"Gemini HTTP 400 ({model}): {err_msg}", clean_key)
+            elif resp.status_code in (401, 403):
                 return "", "Gemini API permission denied (HTTP 403)."
+            elif resp.status_code == 404:
+                last_error = f"Gemini model {model} unavailable (HTTP 404)."
+                if not discovered_checked:
+                    discovered_checked = True
+                    for dm in discover_supported_gemini_models(clean_key):
+                        if dm not in models:
+                            models.append(dm)
             elif resp.status_code == 429:
                 return "", "Gemini API rate limit / quota exceeded (HTTP 429)."
             else:
                 last_error = f"Gemini {model} returned HTTP {resp.status_code}."
         except requests.exceptions.RequestException as exc:
-            last_error = f"Gemini network error: {exc}"
+            last_error = redact_api_key(f"Gemini network error: {exc}", clean_key)
         except Exception as exc:
-            last_error = f"Gemini error: {exc}"
+            last_error = redact_api_key(f"Gemini error: {exc}", clean_key)
 
     return "", last_error
 
@@ -603,6 +622,7 @@ def _transcribe_with_speech_recognition(
     locale = STT_LOCALES.get(lang_code, "en-IN")
 
     recognizer = sr.Recognizer()
+    recognizer.operation_timeout = 18
     try:
         with sr.AudioFile(io.BytesIO(pcm_wav_bytes)) as source:
             audio_data = recognizer.record(source)
@@ -613,6 +633,8 @@ def _transcribe_with_speech_recognition(
     except sr.RequestError as exc:
         return "", f"Speech recognition service unavailable: {exc}"
     except Exception as exc:
+        if "timed out" in str(exc).lower() or isinstance(exc, TimeoutError):
+            return "", "Speech recognition request timed out due to slow network. Please try again."
         return "", f"Audio decoding error during speech recognition: {exc}"
 
 
