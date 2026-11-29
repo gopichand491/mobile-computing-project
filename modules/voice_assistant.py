@@ -14,9 +14,11 @@ Supports English and Telugu (తెలుగు) career Q&A with:
 
 import base64
 import concurrent.futures
+import ctypes
 import io
 import re
 import sqlite3
+import sys
 import wave
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -116,10 +118,90 @@ def _detect_mime_type(audio_bytes: bytes, declared_mime: str = "audio/wav") -> s
     return declared_mime or "audio/wav"
 
 
+_VIRTUAL_MIC_KEYWORDS = (
+    "deskin", "virtual", "vb-audio", "cable", "stereo mix",
+    "loopback", "voicemeeter", "manycam", "droidcam", "what u hear",
+)
+
+
+def is_virtual_mic_name(device_name: str) -> bool:
+    """Return True if an audio input device label looks like a virtual/remote audio driver."""
+    low = (device_name or "").strip().lower()
+    return any(k in low for k in _VIRTUAL_MIC_KEYWORDS)
+
+
+def get_windows_audio_input_diagnostics() -> Dict[str, Any]:
+    """
+    Inspect local Windows multimedia audio input devices (`winmm.dll`) and identify
+    whether the OS default input (`device 0`) is a virtual/remote driver vs physical mic.
+    Returns empty lists gracefully on Linux/Cloud platforms.
+    """
+    diag: Dict[str, Any] = {
+        "platform": sys.platform,
+        "devices": [],
+        "default_device": "",
+        "physical_candidates": [],
+        "has_virtual_default": False,
+        "privacy_mic_allowed": None,
+    }
+    if not sys.platform.startswith("win"):
+        return diag
+
+    try:
+        import winreg  # type: ignore
+
+        sub = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, sub) as k:
+            val, _ = winreg.QueryValueEx(k, "Value")
+            diag["privacy_mic_allowed"] = str(val).strip().lower() == "allow"
+    except Exception:
+        diag["privacy_mic_allowed"] = None
+
+    try:
+        import ctypes.wintypes as wt
+
+        winmm = ctypes.windll.winmm
+
+        class _WAVEINCAPS(ctypes.Structure):
+            _fields_ = [
+                ("wMid", wt.WORD),
+                ("wPid", wt.WORD),
+                ("vDriverVersion", wt.UINT),
+                ("szPname", wt.WCHAR * 32),
+                ("dwFormats", wt.DWORD),
+                ("wChannels", wt.WORD),
+                ("wReserved1", wt.WORD),
+            ]
+
+        n = int(winmm.waveInGetNumDevs())
+        devs: List[Dict[str, Any]] = []
+        for idx in range(n):
+            caps = _WAVEINCAPS()
+            if winmm.waveInGetDevCapsW(idx, ctypes.byref(caps), ctypes.sizeof(caps)) == 0:
+                name = str(caps.szPname).strip()
+                is_virt = is_virtual_mic_name(name)
+                devs.append({
+                    "index": idx,
+                    "name": name,
+                    "channels": int(caps.wChannels),
+                    "is_default": idx == 0,
+                    "is_virtual": is_virt,
+                })
+        diag["devices"] = devs
+        if devs:
+            diag["default_device"] = devs[0]["name"]
+            diag["has_virtual_default"] = bool(devs[0]["is_virtual"])
+            diag["physical_candidates"] = [d["name"] for d in devs if not d["is_virtual"]]
+    except Exception:
+        pass
+
+    return diag
+
+
 def inspect_audio_bytes(audio_bytes: bytes, declared_mime: str = "audio/wav") -> Dict[str, Any]:
     """
     Inspect recorded/uploaded audio telemetry: format, sample rate, channels,
-    bit depth, duration, byte size, and signal amplitude (peak & RMS).
+    bit depth, duration, byte size, signal amplitude (peak & RMS), and voice detection.
     """
     size_bytes = len(audio_bytes) if audio_bytes else 0
     mime = _detect_mime_type(audio_bytes, declared_mime)
@@ -134,6 +216,8 @@ def inspect_audio_bytes(audio_bytes: bytes, declared_mime: str = "audio/wav") ->
         "peak": 0,
         "rms": 0.0,
         "is_silent": True,
+        "voice_detected": False,
+        "signal_quality": "silent",
         "error": "",
     }
     if size_bytes < 44:
@@ -143,7 +227,15 @@ def inspect_audio_bytes(audio_bytes: bytes, declared_mime: str = "audio/wav") ->
     if mime != "audio/wav":
         info["valid"] = True
         info["is_silent"] = False
+        info["voice_detected"] = True
+        info["signal_quality"] = "good"
         return info
+
+    def _classify_amplitude(peak_val: int, rms_val: float) -> Tuple[bool, bool, str]:
+        silent = peak_val < 150
+        voice = (peak_val >= 200) and (rms_val >= 20.0)
+        qual = "silent" if silent else ("weak" if peak_val < 1200 else "good")
+        return silent, voice, qual
 
     # Parse standard PCM WAV via `wave`
     try:
@@ -168,16 +260,18 @@ def inspect_audio_bytes(audio_bytes: bytes, declared_mime: str = "audio/wav") ->
             rms = float(np.sqrt(np.mean(arr ** 2))) if arr.size else 0.0
             info["peak"] = peak
             info["rms"] = round(rms, 1)
-            info["is_silent"] = peak < 150
+            info["is_silent"], info["voice_detected"], info["signal_quality"] = _classify_amplitude(peak, rms)
         elif sw == 1:
             arr = np.frombuffer(raw_frames, dtype=np.uint8).astype(np.float64) - 128.0
             peak = int(np.max(np.abs(arr)) * 256) if arr.size else 0
             rms = float(np.sqrt(np.mean((arr * 256.0) ** 2))) if arr.size else 0.0
             info["peak"] = peak
             info["rms"] = round(rms, 1)
-            info["is_silent"] = peak < 150
+            info["is_silent"], info["voice_detected"], info["signal_quality"] = _classify_amplitude(peak, rms)
         else:
             info["is_silent"] = False
+            info["voice_detected"] = True
+            info["signal_quality"] = "good"
 
         info["valid"] = True
         return info
@@ -207,7 +301,7 @@ def inspect_audio_bytes(audio_bytes: bytes, declared_mime: str = "audio/wav") ->
         rms = float(np.sqrt(np.mean(arr16 ** 2)))
         info["peak"] = peak
         info["rms"] = round(rms, 1)
-        info["is_silent"] = peak < 150
+        info["is_silent"], info["voice_detected"], info["signal_quality"] = _classify_amplitude(peak, rms)
         info["valid"] = True
         return info
     except Exception as exc:
@@ -274,12 +368,12 @@ def normalize_wav_to_pcm16(
         except Exception as exc:
             return None, f"Could not decode WAV audio: {exc}"
 
-    # DC offset removal & gentle gain boost for quiet laptop microphones
+    # Preserve authentic good PCM16 recordings unmodified; only apply safe gentle gain for real weak voice (>= 150)
     arr_f = pcm16.astype(np.float64)
     arr_f = arr_f - np.mean(arr_f)
     peak = float(np.max(np.abs(arr_f))) if arr_f.size else 0.0
-    if normalize_gain and 50.0 <= peak < 4000.0:
-        gain = min(16000.0 / peak, 12.0)
+    if normalize_gain and 150.0 <= peak < 1500.0:
+        gain = min(8000.0 / peak, 6.0)
         arr_f = np.clip(arr_f * gain, -32767.0, 32767.0)
         pcm16 = arr_f.astype(np.int16)
     elif peak == 0.0:
@@ -332,28 +426,24 @@ def synthesize_speech_detailed(
     except ImportError:
         return {"audio_bytes": b"", "valid": False, "error": "gTTS package is not installed."}
 
-    preferred_tld = "co.in" if lang_code == "en" else None
     mp3_bytes = b""
     last_err = ""
+    attempts = [("co.in", max(float(timeout_sec), 18.0)), (None, 12.0)]
 
-    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-    try:
-        fut = executor.submit(_run_gtts_bytes, snippet, lang_code, preferred_tld)
+    for tld_try, try_timeout in attempts:
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
-            mp3_bytes = fut.result(timeout=timeout_sec)
+            fut = executor.submit(_run_gtts_bytes, snippet, lang_code, tld_try)
+            mp3_bytes = fut.result(timeout=try_timeout)
+            if mp3_bytes:
+                last_err = ""
+                break
         except concurrent.futures.TimeoutError:
-            last_err = f"Voice audio generation timed out after {int(timeout_sec)}s (slow network)."
+            last_err = f"Voice audio generation timed out after {int(try_timeout)}s (slow network)."
         except Exception as exc:
-            last_err = str(exc)
-            if preferred_tld is not None:
-                try:
-                    fut2 = executor.submit(_run_gtts_bytes, snippet, lang_code, None)
-                    mp3_bytes = fut2.result(timeout=timeout_sec)
-                    last_err = ""
-                except Exception as exc2:
-                    last_err = f"Speech synthesis failed: {exc2}"
-    finally:
-        executor.shutdown(wait=False, cancel_futures=True)
+            last_err = f"Speech synthesis failed: {exc}"
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
 
     if not mp3_bytes:
         return {
@@ -531,15 +621,16 @@ def transcribe_audio(
     mime_type: str = "audio/wav",
     api_key: str = "",
     language: str = "English",
+    device_label: str = "",
 ) -> Dict[str, Any]:
     """
     Unified, resilient Speech-to-Text pipeline for English and Telugu:
       1. Inspects telemetry (format, sample rate, duration, file size, signal peak/RMS).
-      2. Checks for silent/muted mic or corrupted WAV immediately.
-      3. Normalizes & gain-boosts quiet WAV audio into canonical 16-bit mono PCM WAV.
+      2. Checks for silent/muted mic or virtual-driver dead audio immediately (never boosts dead audio).
+      3. Preserves real voice PCM16 WAV cleanly (converting float32/stereo only if needed).
       4. Uses Gemini multimodal transcription when a valid API key is present.
       5. Automatically falls back to SpeechRecognition (en-IN / te-IN) if Gemini fails or is absent.
-      6. Never fails silently: returns telemetry, engine name, and explicit error messages.
+      6. Never fails silently: returns telemetry, engine name, and explicit actionable error messages.
     """
     meta = inspect_audio_bytes(audio_bytes, declared_mime=mime_type)
     if not meta["valid"]:
@@ -555,17 +646,22 @@ def transcribe_audio(
     pcm_wav_bytes: Optional[bytes] = None
     if real_mime == "audio/wav":
         if meta["is_silent"]:
+            virt_hint = ""
+            if is_virtual_mic_name(device_label):
+                virt_hint = f" Active input was virtual driver '{device_label}' which sends empty silence — switch to your physical laptop microphone (e.g., Realtek Microphone Array)."
+            else:
+                virt_hint = " Check the Microphone Selector / Windows Sound Input to make sure your physical mic (not DeskIn/Virtual Audio) is selected and unmuted."
             return {
                 "text": "",
                 "engine": "none",
                 "error": (
                     f"Recorded {meta['duration_sec']}s WAV ({meta['size_bytes']:,} bytes) is nearly silent "
-                    f"(peak={meta['peak']}). Check your browser/Windows microphone input, unmute it, and speak clearly."
+                    f"(Peak: {meta['peak']}, RMS: {meta['rms']}).{virt_hint}"
                 ),
                 "gemini_error": "",
                 "telemetry": meta,
             }
-        pcm_wav_bytes, wav_err = normalize_wav_to_pcm16(audio_bytes, normalize_gain=True)
+        pcm_wav_bytes, wav_err = normalize_wav_to_pcm16(audio_bytes, normalize_gain=False)
         if pcm_wav_bytes is None:
             return {
                 "text": "",

@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SkillMatch Hardware Mic &amp; Dictation</title>
+<style>
+  :root {
+    --bg: rgba(11, 20, 44, 0.92);
+    --border: rgba(0, 212, 255, 0.28);
+    --cyan: #00D4FF;
+    --mint: #00F5D4;
+    --violet: #7B2FFF;
+    --pink: #FF2E93;
+    --amber: #FFD166;
+    --text: #F0F6FF;
+    --muted: #8FA8C8;
+  }
+  * { box-sizing: border-box; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+  html, body {
+    margin: 0; padding: 0; background: transparent; color: var(--text); overflow: hidden;
+  }
+  .panel {
+    background: linear-gradient(145deg, rgba(13, 25, 58, 0.88), rgba(20, 14, 48, 0.84));
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px 16px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.08);
+  }
+  .row {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 10px; margin-bottom: 10px;
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+    border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.05);
+  }
+  .badge.ok { color: var(--mint); border-color: rgba(0,245,212,0.4); background: rgba(0,245,212,0.12); }
+  .badge.warn { color: var(--amber); border-color: rgba(255,209,102,0.45); background: rgba(255,209,102,0.12); }
+  .badge.err { color: var(--pink); border-color: rgba(255,46,147,0.45); background: rgba(255,46,147,0.14); }
+  .lbl { font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 5px; display: block; }
+  .dev-row { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+  select {
+    flex: 1; background: rgba(6, 12, 30, 0.9); color: var(--text);
+    border: 1px solid rgba(0, 212, 255, 0.3); border-radius: 10px;
+    padding: 8px 10px; font-size: 12.5px; outline: none;
+  }
+  select:focus { border-color: var(--mint); }
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr 0.9fr; gap: 8px; margin-bottom: 10px; }
+  button {
+    border: 1px solid rgba(0, 212, 255, 0.38);
+    background: linear-gradient(135deg, rgba(0, 212, 255, 0.18), rgba(123, 47, 255, 0.22));
+    color: #fff; font-weight: 700; font-size: 12.5px; border-radius: 10px;
+    padding: 9px 12px; cursor: pointer; transition: all 0.2s ease;
+  }
+  button:hover:not(:disabled) {
+    border-color: var(--mint); box-shadow: 0 0 16px rgba(0, 212, 255, 0.3); transform: translateY(-1px);
+  }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary {
+    background: linear-gradient(135deg, #00B4D8 0%, #7B2FFF 60%, #FF2E93 100%);
+    border-color: rgba(255,255,255,0.28);
+  }
+  button.stop {
+    background: linear-gradient(135deg, rgba(255, 46, 147, 0.28), rgba(255, 110, 64, 0.25));
+    border-color: rgba(255, 46, 147, 0.65);
+  }
+  button.scan { flex: 0 0 auto; padding: 8px 12px; font-size: 12px; }
+  .meter-wrap {
+    background: rgba(5, 10, 24, 0.72); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 10px; padding: 8px 10px; margin-bottom: 10px;
+  }
+  .meter-track {
+    width: 100%; height: 10px; background: rgba(255,255,255,0.06);
+    border-radius: 999px; overflow: hidden; margin: 6px 0;
+  }
+  .meter-fill {
+    height: 100%; width: 0%; border-radius: 999px;
+    background: linear-gradient(90deg, #00D4FF, #00F5D4, #FFD166);
+    transition: width 0.06s linear;
+  }
+  .stats {
+    display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    font-size: 11.5px; color: var(--muted);
+  }
+  .stats strong { color: var(--text); }
+  .alert {
+    border-radius: 10px; padding: 8px 10px; font-size: 12px; line-height: 1.45;
+    margin-bottom: 8px; display: none;
+  }
+  .alert.warn { display: block; background: rgba(255,209,102,0.1); border-left: 3px solid var(--amber); color: #FFE8A3; }
+  .alert.err { display: block; background: rgba(255,46,147,0.12); border-left: 3px solid var(--pink); color: #FFB3D1; }
+  .alert.ok { display: block; background: rgba(0,245,212,0.10); border-left: 3px solid var(--mint); color: #B8FFF1; }
+  .dict-box {
+    border-top: 1px solid rgba(255,255,255,0.09);
+    padding-top: 10px; margin-top: 8px;
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  }
+  #previewWrap { display: none; margin-top: 8px; }
+  audio { width: 100%; height: 34px; outline: none; }
+</style>
+</head>
+<body>
+<div class="panel" id="rootPanel">
+  <div class="row">
+    <div style="font-weight:800; font-size:13.5px; color:#00D4FF;">🎙️ Hardware Microphone Studio</div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+      <span id="permBadge" class="badge warn">🟡 Mic Permission: Checking...</span>
+      <span id="sigBadge" class="badge">⚪ Ready</span>
+    </div>
+  </div>
+
+  <div id="warnBox" class="alert"></div>
+
+  <label class="lbl" for="micSelect">Active Physical / Browser Microphone Device:</label>
+  <div class="dev-row">
+    <select id="micSelect" title="Select Hardware Microphone Input"></select>
+    <button id="scanBtn" class="scan" type="button">🔍 Scan Mics</button>
+  </div>
+
+  <div class="btn-row">
+    <button id="recBtn" class="primary" type="button">🔴 Record Voice</button>
+    <button id="stopBtn" class="stop" type="button" disabled>⏹️ Stop &amp; Send</button>
+    <button id="dictBtn" type="button">🌐 Live Dictate</button>
+  </div>
+
+  <div class="meter-wrap">
+    <div style="display:flex; justify-content:space-between; font-size:11.5px; color:var(--muted);">
+      <span id="recStateTxt">Idle — Select your physical mic and click Record Voice</span>
+      <span><strong id="durTxt">0.00s</strong></span>
+    </div>
+    <div class="meter-track"><div id="meterFill" class="meter-fill"></div></div>
+    <div class="stats">
+      <span>Device: <strong id="devNameTxt">Not active yet</strong></span>
+      <span>Peak: <strong id="peakTxt">0</strong> / 32767</span>
+      <span>RMS: <strong id="rmsTxt">0.0</strong></span>
+      <span>Muted: <strong id="muteTxt">No</strong></span>
+    </div>
+  </div>
+
+  <div id="previewWrap">
+    <span class="lbl">Last Captured Hardware Recording Preview (Verify Your Voice Audibly):</span>
+    <audio id="localPreview" controls></audio>
+  </div>
+
+  <div class="dict-box">
+    <span style="font-size:11.5px; color:var(--muted);" id="dictStatus">
+      Browser Web Speech Dictation (<strong id="dictLocale">en-IN</strong>): click <b>🌐 Live Dictate</b> to stream speech directly to AI.
+    </span>
+  </div>
+</div>
+
+<script>
+(function() {
+  var VIRTUAL_RE = /deskin|virtual|vb-audio|cable|stereo mix|loopback|voicemeeter|manycam|droidcam|what u hear/i;
+  var args = { language: "English", speech_locale: "en-IN", win_default_mic: "", win_physical_mics: [] };
+
+  var permBadge = document.getElementById("permBadge");
+  var sigBadge = document.getElementById("sigBadge");
+  var warnBox = document.getElementById("warnBox");
+  var micSelect = document.getElementById("micSelect");
+  var scanBtn = document.getElementById("scanBtn");
+  var recBtn = document.getElementById("recBtn");
+  var stopBtn = document.getElementById("stopBtn");
+  var dictBtn = document.getElementById("dictBtn");
+  var recStateTxt = document.getElementById("recStateTxt");
+  var durTxt = document.getElementById("durTxt");
+  var meterFill = document.getElementById("meterFill");
+  var devNameTxt = document.getElementById("devNameTxt");
+  var peakTxt = document.getElementById("peakTxt");
+  var rmsTxt = document.getElementById("rmsTxt");
+  var muteTxt = document.getElementById("muteTxt");
+  var previewWrap = document.getElementById("previewWrap");
+  var localPreview = document.getElementById("localPreview");
+  var dictStatus = document.getElementById("dictStatus");
+  var dictLocaleEl = document.getElementById("dictLocale");
+
+  var permissionState = "prompt";
+  var allDevices = [];
+  var isRecording = false;
+  var activeStream = null;
+  var audioCtx = null;
+  var sourceNode = null;
+  var analyserNode = null;
+  var procNode = null;
+  var silentGain = null;
+  var chunks = [];
+  var nativeRate = 48000;
+  var startTime = 0;
+  var meterRaf = null;
+  var peakSession = 0;
+  var rmsSession = 0;
+  var openedLabel = "";
+  var openedMuted = false;
+
+  function sendToStreamlit(type, extra) {
+    var msg = Object.assign({ isStreamlitMessage: true, type: type }, extra || {});
+    window.parent.postMessage(msg, "*");
+  }
+
+  function updateHeight() {
+    var h = Math.max(260, document.getElementById("rootPanel").offsetHeight + 14);
+    sendToStreamlit("streamlit:setFrameHeight", { height: h });
+  }
+
+  function sendValue(payload) {
+    sendToStreamlit("streamlit:setComponentValue", { value: payload, dataType: "json" });
+  }
+
+  function showAlert(kind, htmlMsg) {
+    warnBox.className = "alert " + kind;
+    warnBox.innerHTML = htmlMsg;
+    setTimeout(updateHeight, 30);
+  }
+
+  function clearAlert() {
+    warnBox.className = "alert";
+    warnBox.innerHTML = "";
+    setTimeout(updateHeight, 30);
+  }
+
+  function setPermBadge(state) {
+    permissionState = state || "prompt";
+    if (state === "granted") {
+      permBadge.className = "badge ok";
+      permBadge.textContent = "🟢 Mic Permission: Granted";
+    } else if (state === "denied") {
+      permBadge.className = "badge err";
+      permBadge.textContent = "🔴 Mic Permission: Denied";
+    } else {
+      permBadge.className = "badge warn";
+      permBadge.textContent = "🟡 Mic Permission: Prompt";
+    }
+  }
+
+  async function queryPermission() {
+    if (navigator.permissions && navigator.permissions.query) {
+      try {
+        var st = await navigator.permissions.query({ name: "microphone" });
+        setPermBadge(st.state);
+        st.onchange = function() { setPermBadge(st.state); };
+      } catch(e) {}
+    }
+  }
+
+  function populateDevices(list) {
+    var audioIns = list.filter(function(d) { return d.kind === "audioinput"; });
+    allDevices = audioIns.map(function(d, idx) {
+      return { deviceId: d.deviceId, label: d.label || ("Microphone #" + (idx + 1)), isVirtual: VIRTUAL_RE.test(d.label || "") };
+    });
+
+    micSelect.innerHTML = "";
+    if (!audioIns.length) {
+      var opt0 = document.createElement("option");
+      opt0.value = "";
+      opt0.textContent = "No microphone detected — click Scan Mics";
+      micSelect.appendChild(opt0);
+      return;
+    }
+
+    var savedId = window.localStorage.getItem("sm_pref_mic_id") || "";
+    var bestPhysical = allDevices.find(function(d) { return d.deviceId !== "default" && d.deviceId !== "communications" && !d.isVirtual && !/default/i.test(d.label); });
+    if (!bestPhysical) bestPhysical = allDevices.find(function(d) { return !d.isVirtual; });
+
+    var chosenId = "";
+    allDevices.forEach(function(d) {
+      var opt = document.createElement("option");
+      opt.value = d.deviceId;
+      var tag = d.isVirtual ? " ⚠️ [Virtual/Remote Driver]" : (d.deviceId === "default" ? " [System Default]" : " ✅ [Hardware Mic]");
+      opt.textContent = d.label + tag;
+      micSelect.appendChild(opt);
+    });
+
+    var savedValid = allDevices.find(function(d) { return d.deviceId === savedId && !d.isVirtual; });
+    if (savedValid) chosenId = savedValid.deviceId;
+    else if (bestPhysical) chosenId = bestPhysical.deviceId;
+    else chosenId = allDevices[0].deviceId;
+
+    micSelect.value = chosenId;
+    var chosenObj = allDevices.find(function(d) { return d.deviceId === chosenId; });
+    if (chosenObj) {
+      devNameTxt.textContent = chosenObj.label;
+      if (chosenObj.isVirtual) {
+        showAlert("warn", "⚠️ Only a virtual audio driver (<b>" + chosenObj.label + "</b>) is selected. Connect or enable your physical microphone and click <b>🔍 Scan Mics</b>.");
+      } else if (args.win_default_mic && VIRTUAL_RE.test(args.win_default_mic) && chosenObj.deviceId !== "default") {
+        showAlert("ok", "✅ Bypassed silent OS default driver (<b>" + args.win_default_mic + "</b>) and auto-selected physical mic: <b>" + chosenObj.label + "</b>.");
+      }
+    }
+    setTimeout(updateHeight, 30);
+  }
+
+  async function scanDevices(unlockPrompt) {
+    if (!window.isSecureContext) {
+      showAlert("err", "❌ Insecure HTTP context blocked microphone access. Open <b>http://localhost:8501</b> or HTTPS.");
+      return false;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      showAlert("err", "❌ Browser mediaDevices API unavailable.");
+      return false;
+    }
+    try {
+      var devs = await navigator.mediaDevices.enumerateDevices();
+      var hasLabels = devs.some(function(d) { return d.kind === "audioinput" && d.label; });
+      if (unlockPrompt || !hasLabels) {
+        var tmp = await navigator.mediaDevices.getUserMedia({ audio: true });
+        tmp.getTracks().forEach(function(t) { t.stop(); });
+        setPermBadge("granted");
+        devs = await navigator.mediaDevices.enumerateDevices();
+      }
+      populateDevices(devs);
+      return true;
+    } catch(err) {
+      if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
+        setPermBadge("denied");
+        showAlert("err", "❌ Microphone permission denied. Click the browser padlock / camera icon → Site Settings → <b>Allow Microphone</b>, then reload.");
+      } else {
+        showAlert("err", "❌ Failed to access microphone: " + err.message);
+      }
+      return false;
+    }
+  }
+
+  micSelect.addEventListener("change", function() {
+    window.localStorage.setItem("sm_pref_mic_id", micSelect.value || "");
+    var obj = allDevices.find(function(d) { return d.deviceId === micSelect.value; });
+    if (obj) devNameTxt.textContent = obj.label;
+    clearAlert();
+  });
+
+  scanBtn.addEventListener("click", function() { scanDevices(true); });
+
+  function downsampleTo16k(floatBuf, inRate) {
+    var outRate = 16000;
+    if (inRate === outRate) return floatBuf;
+    var ratio = inRate / outRate;
+    var newLen = Math.round(floatBuf.length / ratio);
+    var res = new Float32Array(newLen);
+    var offsetResult = 0, offsetBuffer = 0;
+    while (offsetResult < res.length) {
+      var nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
+      var accum = 0, count = 0;
+      for (var i = offsetBuffer; i < nextOffsetBuffer && i < floatBuf.length; i++) {
+        accum += floatBuf[i];
+        count++;
+      }
+      res[offsetResult] = count > 0 ? (accum / count) : 0;
+      offsetResult++;
+      offsetBuffer = nextOffsetBuffer;
+    }
+    return res;
+  }
+
+  function encodeWav16k(samplesF32) {
+    var sr = 16000;
+    var pcm = new Int16Array(samplesF32.length);
+    var peak = 0;
+    var sumSq = 0;
+    for (var i = 0; i < samplesF32.length; i++) {
+      var s = Math.max(-1, Math.min(1, samplesF32[i]));
+      var v = s < 0 ? Math.round(s * 32768) : Math.round(s * 32767);
+      pcm[i] = v;
+      var av = Math.abs(v);
+      if (av > peak) peak = av;
+      sumSq += v * v;
+    }
+    var rms = samplesF32.length ? Math.round(Math.sqrt(sumSq / samplesF32.length) * 10) / 10 : 0;
+
+    var buf = new ArrayBuffer(44 + pcm.byteLength);
+    var dv = new DataView(buf);
+    function writeStr(off, str) {
+      for (var j = 0; j < str.length; j++) dv.setUint8(off + j, str.charCodeAt(j));
+    }
+    writeStr(0, "RIFF");
+    dv.setUint32(4, 36 + pcm.byteLength, true);
+    writeStr(8, "WAVE");
+    writeStr(12, "fmt ");
+    dv.setUint32(16, 16, true);
+    dv.setUint16(20, 1, true);
+    dv.setUint16(22, 1, true);
+    dv.setUint32(24, sr, true);
+    dv.setUint32(28, sr * 2, true);
+    dv.setUint16(32, 2, true);
+    dv.setUint16(34, 16, true);
+    writeStr(36, "data");
+    dv.setUint32(40, pcm.byteLength, true);
+    new Int16Array(buf, 44).set(pcm);
+
+    return { bytes: new Uint8Array(buf), peak: peak, rms: rms, dur: Math.round((pcm.length / sr) * 100) / 100 };
+  }
+
+  function uint8ToBase64(u8) {
+    var out = "";
+    for (var i = 0; i < u8.length; i += 8192) {
+      out += String.fromCharCode.apply(null, u8.subarray(i, i + 8192));
+    }
+    return btoa(out);
+  }
+
+  async function startRecording() {
+    if (isRecording) return;
+    clearAlert();
+    var targetId = micSelect.value;
+    var constraints = targetId && targetId !== "default"
+      ? { audio: { deviceId: { exact: targetId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }
+      : { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
+
+    try {
+      activeStream = await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (e1) {
+      if (e1.name === "OverconstrainedError") {
+        activeStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } else {
+        if (e1.name === "NotAllowedError" || e1.name === "PermissionDeniedError") setPermBadge("denied");
+        showAlert("err", "❌ Cannot open microphone: " + e1.message);
+        return;
+      }
+    }
+
+    setPermBadge("granted");
+    var devs = await navigator.mediaDevices.enumerateDevices();
+    populateDevices(devs);
+    if (targetId && micSelect.querySelector('option[value="' + targetId + '"]')) {
+      micSelect.value = targetId;
+    }
+
+    var track = activeStream.getAudioTracks()[0];
+    openedLabel = (track && track.label) ? track.label : "Default Microphone";
+    openedMuted = !!(track && (track.muted || !track.enabled));
+    devNameTxt.textContent = openedLabel;
+    muteTxt.textContent = openedMuted ? "YES ⚠️" : "No";
+
+    if (VIRTUAL_RE.test(openedLabel)) {
+      showAlert("warn", "⚠️ Currently capturing from virtual driver <b>" + openedLabel + "</b>! If Peak stays ~1, select your physical Realtek Microphone above.");
+    }
+
+    var AC = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AC();
+    if (audioCtx.state === "suspended") await audioCtx.resume();
+    nativeRate = audioCtx.sampleRate || 48000;
+
+    sourceNode = audioCtx.createMediaStreamSource(activeStream);
+    analyserNode = audioCtx.createAnalyser();
+    analyserNode.fftSize = 2048;
+    procNode = audioCtx.createScriptProcessor(4096, 1, 1);
+    silentGain = audioCtx.createGain();
+    silentGain.gain.value = 0;
+
+    chunks = [];
+    peakSession = 0;
+    rmsSession = 0;
+    startTime = Date.now();
+    isRecording = true;
+
+    procNode.onaudioprocess = function(ev) {
+      if (!isRecording) return;
+      var inCh = ev.inputBuffer.getChannelData(0);
+      chunks.push(new Float32Array(inCh));
+      var lp = 0, ssq = 0;
+      for (var i = 0; i < inCh.length; i++) {
+        var v = Math.abs(inCh[i]) * 32767;
+        if (v > lp) lp = v;
+        ssq += v * v;
+      }
+      var lrms = Math.sqrt(ssq / Math.max(1, inCh.length));
+      if (lp > peakSession) peakSession = Math.round(lp);
+      rmsSession = Math.round(lrms * 10) / 10;
+    };
+
+    sourceNode.connect(analyserNode);
+    sourceNode.connect(procNode);
+    procNode.connect(silentGain);
+    silentGain.connect(audioCtx.destination);
+
+    recBtn.disabled = true;
+    stopBtn.disabled = false;
+    sigBadge.className = "badge err";
+    sigBadge.textContent = "🔴 RECORDING";
+    recStateTxt.textContent = "Recording from: " + openedLabel + " (" + nativeRate + " Hz)";
+
+    var timeBuf = new Float32Array(analyserNode.fftSize);
+    function tick() {
+      if (!isRecording) return;
+      var sec = (Date.now() - startTime) / 1000;
+      durTxt.textContent = sec.toFixed(2) + "s";
+      if (analyserNode && analyserNode.getFloatTimeDomainData) {
+        analyserNode.getFloatTimeDomainData(timeBuf);
+        var inst = 0;
+        for (var k = 0; k < timeBuf.length; k++) {
+          var av = Math.abs(timeBuf[k]);
+          if (av > inst) inst = av;
+        }
+        var pct = Math.min(100, Math.round(inst * 380));
+        meterFill.style.width = pct + "%";
+      }
+      peakTxt.textContent = String(peakSession);
+      rmsTxt.textContent = String(rmsSession);
+      if (sec > 1.8 && peakSession < 80) {
+        sigBadge.className = "badge warn";
+        sigBadge.textContent = "⚠️ SILENT INPUT";
+      } else if (peakSession >= 200) {
+        sigBadge.className = "badge ok";
+        sigBadge.textContent = "🎙️ VOICE ACTIVE";
+      }
+      meterRaf = window.requestAnimationFrame(tick);
+    }
+    meterRaf = window.requestAnimationFrame(tick);
+  }
+
+  async function stopAndSend() {
+    if (!isRecording) return;
+    isRecording = false;
+    if (meterRaf) cancelAnimationFrame(meterRaf);
+
+    try { if (procNode) procNode.disconnect(); } catch(e) {}
+    try { if (sourceNode) sourceNode.disconnect(); } catch(e) {}
+    try { if (analyserNode) analyserNode.disconnect(); } catch(e) {}
+    try { if (silentGain) silentGain.disconnect(); } catch(e) {}
+    try { if (activeStream) activeStream.getTracks().forEach(function(t) { t.stop(); }); } catch(e) {}
+    try { if (audioCtx) await audioCtx.close(); } catch(e) {}
+
+    recBtn.disabled = false;
+    stopBtn.disabled = true;
+    meterFill.style.width = "0%";
+
+    var totalLen = chunks.reduce(function(acc, c) { return acc + c.length; }, 0);
+    var merged = new Float32Array(totalLen);
+    var offset = 0;
+    chunks.forEach(function(c) { merged.set(c, offset); offset += c.length; });
+
+    var resampled = downsampleTo16k(merged, nativeRate);
+    var wav = encodeWav16k(resampled);
+    var isSilent = wav.peak < 150;
+    var voiceDetected = wav.peak >= 200 && wav.rms >= 20;
+
+    peakTxt.textContent = String(wav.peak);
+    rmsTxt.textContent = String(wav.rms);
+    durTxt.textContent = wav.dur.toFixed(2) + "s";
+
+    // Local preview audio URL so user can replay exact raw hardware capture immediately
+    try {
+      var blob = new Blob([wav.bytes], { type: "audio/wav" });
+      localPreview.src = URL.createObjectURL(blob);
+      previewWrap.style.display = "block";
+      setTimeout(updateHeight, 40);
+    } catch(e) {}
+
+    if (isSilent) {
+      sigBadge.className = "badge err";
+      sigBadge.textContent = "🔇 SILENT CAPTURE (Peak " + wav.peak + ")";
+      recStateTxt.textContent = "Captured silence from " + openedLabel + ". Switch input device above.";
+      showAlert("err", "❌ Recorded " + wav.dur.toFixed(2) + "s from <b>" + openedLabel + "</b>, but signal is virtually silent (<b>Peak: " + wav.peak + ", RMS: " + wav.rms + "</b>). Select your physical microphone above and ensure Windows mic mute is OFF.");
+    } else {
+      sigBadge.className = "badge ok";
+      sigBadge.textContent = "✅ VOICE CAPTURED (Peak " + wav.peak + ")";
+      recStateTxt.textContent = "Sent " + wav.dur.toFixed(2) + "s audio (" + wav.bytes.length + " bytes) to Speech-to-Text";
+    }
+
+    sendValue({
+      action: "recording",
+      wav_b64: uint8ToBase64(wav.bytes),
+      sample_rate: 16000,
+      native_sample_rate: nativeRate,
+      channels: 1,
+      duration_sec: wav.dur,
+      size_bytes: wav.bytes.length,
+      peak: wav.peak,
+      rms: wav.rms,
+      is_silent: isSilent,
+      voice_detected: voiceDetected,
+      device_label: openedLabel,
+      device_id: micSelect.value || "",
+      permission_state: permissionState,
+      track_muted: openedMuted,
+      nonce: Date.now()
+    });
+  }
+
+  recBtn.addEventListener("click", startRecording);
+  stopBtn.addEventListener("click", stopAndSend);
+
+  dictBtn.addEventListener("click", function() {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!window.isSecureContext) {
+      dictStatus.textContent = "⚠️ Microphone blocked on insecure HTTP. Open http://localhost:8501.";
+      return;
+    }
+    if (!SR) {
+      dictStatus.textContent = "❌ Web Speech API not supported in this browser. Use Record Voice above.";
+      return;
+    }
+    var loc = args.speech_locale || "en-IN";
+    var rec = new SR();
+    rec.lang = loc;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    dictBtn.disabled = true;
+    dictStatus.innerHTML = "🔴 Listening (<b>" + loc + "</b>)... Speak clearly now.";
+
+    var gotResult = false;
+    rec.onresult = function(e) {
+      var transcript = "";
+      var isFinal = false;
+      for (var i = e.resultIndex; i < e.results.length; i++) {
+        transcript += e.results[i][0].transcript;
+        if (e.results[i].isFinal) isFinal = true;
+      }
+      dictStatus.innerHTML = (isFinal ? "✅ Recognized: " : "💬 Hearing: ") + "<b>" + transcript + "</b>";
+      if (isFinal && transcript.trim()) {
+        gotResult = true;
+        sendValue({
+          action: "dictation",
+          transcript: transcript.trim(),
+          lang_locale: loc,
+          device_label: devNameTxt.textContent || args.win_default_mic || "Browser Default",
+          permission_state: permissionState,
+          nonce: Date.now()
+        });
+      }
+    };
+    rec.onerror = function(e) {
+      dictBtn.disabled = false;
+      var msg = "";
+      if (e.error === "no-speech") {
+        msg = "⚠️ Dictation detected <b>no-speech</b> on browser default mic" +
+          (args.win_default_mic ? " (OS Default: <b>" + args.win_default_mic + "</b>)" : "") +
+          ". Chrome SpeechRecognition uses Chrome's default mic — change it in <code>chrome://settings/content/microphone</code> OR use <b>🔴 Record Voice</b> above (which already selects your real physical microphone).";
+      } else if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+        setPermBadge("denied");
+        msg = "❌ Microphone permission denied for Web Speech API.";
+      } else if (e.error === "audio-capture") {
+        msg = "❌ No active microphone detected by browser SpeechRecognition.";
+      } else {
+        msg = "⚠️ Dictation error: " + e.error;
+      }
+      dictStatus.innerHTML = msg;
+      sendValue({
+        action: "dictation_error",
+        error_code: e.error,
+        error_message: dictStatus.textContent,
+        nonce: Date.now()
+      });
+    };
+    rec.onend = function() {
+      dictBtn.disabled = false;
+      if (!gotResult && dictStatus.textContent.indexOf("Listening") >= 0) {
+        dictStatus.textContent = "Dictation stopped (no speech finalized).";
+      }
+      setTimeout(updateHeight, 30);
+    };
+    rec.start();
+  });
+
+  // Forward pointer moves inside component iframe so parent custom cursor never disappears/freezes
+  document.addEventListener("pointermove", function(e) {
+    try {
+      if (window.parent && window.parent.__smRelayPointer && window.frameElement) {
+        var fr = window.frameElement.getBoundingClientRect();
+        window.parent.__smRelayPointer(fr.left + e.clientX, fr.top + e.clientY, e.target);
+      }
+    } catch(err) {}
+  }, { passive: true });
+  document.addEventListener("pointerdown", function(e) {
+    try {
+      if (window.parent && window.parent.__smRelayClick && window.frameElement) {
+        var fr = window.frameElement.getBoundingClientRect();
+        window.parent.__smRelayClick(fr.left + e.clientX, fr.top + e.clientY);
+      }
+    } catch(err) {}
+  }, { passive: true });
+
+  window.addEventListener("message", function(event) {
+    if (event.data && event.data.type === "streamlit:render") {
+      args = event.data.args || args;
+      if (dictLocaleEl) dictLocaleEl.textContent = args.speech_locale || "en-IN";
+      var selObj = allDevices.find(function(d) { return d.deviceId === micSelect.value; });
+      if (selObj && args.win_default_mic && VIRTUAL_RE.test(args.win_default_mic) && !selObj.isVirtual && selObj.deviceId !== "default") {
+        showAlert("ok", "✅ Bypassed silent OS default driver (<b>" + args.win_default_mic + "</b>) and auto-selected physical mic: <b>" + selObj.label + "</b>.");
+      }
+      setTimeout(updateHeight, 40);
+    }
+  });
+
+  queryPermission();
+  scanDevices(false);
+  sendToStreamlit("streamlit:componentReady", { apiVersion: 1 });
+  setTimeout(updateHeight, 60);
+})();
+</script>
+</body>
+</html>

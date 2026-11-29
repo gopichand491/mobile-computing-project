@@ -195,84 +195,206 @@ def _inject_parent_runtime(pending_cues: list) -> None:
                     W.requestAnimationFrame(animLoop);
                 }}
 
-                // ── B. Custom Neon Cursor + Particle Trail + Click Ripple ──
-                if (finePointer && !reducedMotion && !D.getElementById('sm-cursor-dot')) {{
-                    var dot = D.createElement('div'); dot.id = 'sm-cursor-dot';
-                    var ring = D.createElement('div'); ring.id = 'sm-cursor-ring';
-                    D.body.appendChild(dot);
+                // ── B. Custom GPU Neon Pointer + Ring + Canvas Trail & Click Ripples ──
+                var cursorDesktopCapable = !!(W.matchMedia && W.matchMedia('(hover: hover) and (pointer: fine)').matches && !reducedMotion);
+                W.__smCursorDesk = cursorDesktopCapable;
+
+                if (cursorDesktopCapable && !D.getElementById('sm-cursor-pointer')) {{
+                    var fxCanvas = D.createElement('canvas');
+                    fxCanvas.id = 'sm-cursor-fx';
+                    D.body.appendChild(fxCanvas);
+
+                    var ring = D.createElement('div');
+                    ring.id = 'sm-cursor-ring';
                     D.body.appendChild(ring);
 
-                    var trailPool = [];
-                    var trailColors = ['#00D4FF', '#7B2FFF', '#FF2E93', '#00F5D4'];
-                    for (var ti = 0; ti < 10; ti++) {{
-                        var tp = D.createElement('div');
-                        tp.className = 'sm-cursor-particle';
-                        tp.style.width = '5px';
-                        tp.style.height = '5px';
-                        tp.style.opacity = '0';
-                        tp.style.background = trailColors[ti % trailColors.length];
-                        tp.style.boxShadow = '0 0 8px ' + trailColors[ti % trailColors.length];
-                        D.body.appendChild(tp);
-                        trailPool.push(tp);
+                    var ptr = D.createElement('div');
+                    ptr.id = 'sm-cursor-pointer';
+                    ptr.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+                        '<path d="M3 2L20 11.5L12.2 13.8L9.5 21.2L3 2Z" fill="url(#smPtrGrad)" stroke="#FFFFFF" stroke-width="1.4" stroke-linejoin="round"/>' +
+                        '<defs><linearGradient id="smPtrGrad" x1="3" y1="2" x2="20" y2="21" gradientUnits="userSpaceOnUse">' +
+                        '<stop offset="0%" stop-color="#00F5D4"/><stop offset="55%" stop-color="#00D4FF"/><stop offset="100%" stop-color="#7B2FFF"/>' +
+                        '</linearGradient></defs></svg>';
+                    D.body.appendChild(ptr);
+
+                    var fxCtx = fxCanvas.getContext('2d');
+                    var fxW = 0, fxH = 0;
+                    function resizeFx() {{
+                        var dpr = Math.min(2, W.devicePixelRatio || 1);
+                        fxW = W.innerWidth || 1280;
+                        fxH = W.innerHeight || 720;
+                        fxCanvas.width = Math.round(fxW * dpr);
+                        fxCanvas.height = Math.round(fxH * dpr);
+                        if (fxCtx) fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
                     }}
-                    var trailIdx = 0;
-                    var lastTrailTime = 0;
+                    resizeFx();
+                    W.addEventListener('resize', resizeFx, {{passive: true}});
+
+                    var trail = [];
+                    var ripples = [];
+                    var trailHues = ['#00D4FF', '#00F5D4', '#7B2FFF', '#FF2E93'];
                     var tx = -200, ty = -200, rx = -200, ry = -200;
+                    var visible = false;
+                    var suppressForText = false;
+                    var ringRaf = 0;
+                    var fxRaf = 0;
+                    var lastSpawn = 0;
 
-                    D.addEventListener('mousemove', function(e) {{
-                        tx = e.clientX;
-                        ty = e.clientY;
-                        dot.style.left = tx + 'px';
-                        dot.style.top = ty + 'px';
-                        dot.style.opacity = '1';
-                        ring.style.opacity = '1';
-
-                        var tgt = e.target;
-                        if (tgt && tgt.closest) {{
-                            var isText = !!tgt.closest('input[type="text"],input[type="password"],input[type="email"],textarea,[contenteditable="true"]');
-                            var isInteractive = !!tgt.closest('button,a,[role="button"],[role="tab"],.glass-card,.workflow-card,.career-card,.sm-badge-card,summary');
-                            ring.classList.toggle('is-text', isText);
-                            ring.classList.toggle('is-hover', !isText && isInteractive);
+                    function applyHoverClasses(tgt) {{
+                        if (!tgt || !tgt.closest) {{
+                            suppressForText = false;
+                            ring.classList.remove('is-hover');
+                            ptr.classList.remove('is-hover');
+                            return;
                         }}
+                        var isNativeText = !!tgt.closest('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select, [contenteditable="true"]');
+                        var isInter = !!tgt.closest('button, a, [role="button"], [role="tab"], .glass-card, .workflow-card, .career-card, .sm-badge-card, summary');
+                        suppressForText = isNativeText;
+                        ring.classList.toggle('is-hover', !isNativeText && isInter);
+                        ptr.classList.toggle('is-hover', !isNativeText && isInter);
+                    }}
+
+                    function paintFx() {{
+                        fxRaf = 0;
+                        if (!fxCtx) return;
+                        fxCtx.clearRect(0, 0, fxW, fxH);
+
+                        for (var i = trail.length - 1; i >= 0; i--) {{
+                            var p = trail[i];
+                            p.x += p.vx;
+                            p.y += p.vy;
+                            p.alpha *= 0.88;
+                            p.r *= 0.96;
+                            if (p.alpha < 0.04) {{
+                                trail.splice(i, 1);
+                                continue;
+                            }}
+                            fxCtx.globalAlpha = p.alpha;
+                            fxCtx.fillStyle = p.color;
+                            fxCtx.beginPath();
+                            fxCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                            fxCtx.fill();
+                        }}
+
+                        for (var j = ripples.length - 1; j >= 0; j--) {{
+                            var rp = ripples[j];
+                            rp.r += 3.2;
+                            rp.alpha *= 0.89;
+                            if (rp.alpha < 0.04) {{
+                                ripples.splice(j, 1);
+                                continue;
+                            }}
+                            fxCtx.globalAlpha = rp.alpha;
+                            fxCtx.strokeStyle = rp.color;
+                            fxCtx.lineWidth = 2;
+                            fxCtx.beginPath();
+                            fxCtx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+                            fxCtx.stroke();
+                        }}
+                        fxCtx.globalAlpha = 1;
+
+                        if (trail.length > 0 || ripples.length > 0) {{
+                            fxRaf = W.requestAnimationFrame(paintFx);
+                        }}
+                    }}
+
+                    function ensureFxLoop() {{
+                        if (!fxRaf) fxRaf = W.requestAnimationFrame(paintFx);
+                    }}
+
+                    function ringStep() {{
+                        ringRaf = 0;
+                        var dx = tx - rx;
+                        var dy = ty - ry;
+                        if (Math.abs(dx) < 0.25 && Math.abs(dy) < 0.25) {{
+                            rx = tx;
+                            ry = ty;
+                            ring.style.transform = 'translate3d(' + rx.toFixed(2) + 'px,' + ry.toFixed(2) + 'px,0)';
+                            return;
+                        }}
+                        rx += dx * 0.30;
+                        ry += dy * 0.30;
+                        ring.style.transform = 'translate3d(' + rx.toFixed(2) + 'px,' + ry.toFixed(2) + 'px,0)';
+                        ringRaf = W.requestAnimationFrame(ringStep);
+                    }}
+
+                    function moveCursorTo(cx, cy, tgt) {{
+                        tx = cx;
+                        ty = cy;
+                        if (!visible) {{
+                            rx = cx;
+                            ry = cy;
+                            ring.style.transform = 'translate3d(' + rx + 'px,' + ry + 'px,0)';
+                        }}
+                        visible = true;
+                        D.body.classList.add('sm-cursor-enabled');
+                        applyHoverClasses(tgt);
+
+                        ptr.style.transform = 'translate3d(' + tx + 'px,' + ty + 'px,0)';
+                        ptr.style.opacity = suppressForText ? '0' : '1';
+                        ring.style.opacity = suppressForText ? '0' : '1';
+
+                        if (!ringRaf) ringRaf = W.requestAnimationFrame(ringStep);
 
                         var now = Date.now();
-                        if (now - lastTrailTime > 36) {{
-                            lastTrailTime = now;
-                            var pt = trailPool[trailIdx++ % trailPool.length];
-                            pt.style.transition = 'none';
-                            pt.style.left = tx + 'px';
-                            pt.style.top = ty + 'px';
-                            pt.style.opacity = '0.75';
-                            pt.style.transform = 'translate(-50%, -50%) scale(1)';
-                            void pt.offsetWidth;
-                            pt.style.transition = 'transform 0.5s ease-out, opacity 0.5s ease-out';
-                            pt.style.opacity = '0';
-                            pt.style.transform = 'translate(-50%, -50%) scale(0.15)';
+                        if (!suppressForText && now - lastSpawn > 24) {{
+                            lastSpawn = now;
+                            if (trail.length > 26) trail.shift();
+                            trail.push({{
+                                x: tx,
+                                y: ty,
+                                vx: (Math.random() - 0.5) * 0.7,
+                                vy: (Math.random() - 0.5) * 0.7,
+                                r: 2.2 + Math.random() * 1.8,
+                                alpha: 0.72,
+                                color: trailHues[trail.length % trailHues.length]
+                            }});
+                            ensureFxLoop();
                         }}
+                    }}
+
+                    function triggerRipple(cx, cy) {{
+                        ring.classList.add('is-down');
+                        setTimeout(function() {{ ring.classList.remove('is-down'); }}, 160);
+                        if (ripples.length > 6) ripples.shift();
+                        ripples.push({{ x: cx, y: cy, r: 6, alpha: 0.85, color: '#00D4FF' }});
+                        ripples.push({{ x: cx, y: cy, r: 2, alpha: 0.65, color: '#FF2E93' }});
+                        ensureFxLoop();
+                    }}
+
+                    W.__smRelayPointer = function(px, py, tgt) {{ moveCursorTo(px, py, tgt); }};
+                    W.__smRelayClick = function(px, py) {{ triggerRipple(px, py); }};
+
+                    D.addEventListener('pointermove', function(e) {{
+                        if (e.pointerType === 'touch') {{
+                            visible = false;
+                            D.body.classList.remove('sm-cursor-enabled');
+                            ptr.style.opacity = '0';
+                            ring.style.opacity = '0';
+                            return;
+                        }}
+                        moveCursorTo(e.clientX, e.clientY, e.target);
                     }}, {{passive: true}});
 
-                    D.addEventListener('mouseleave', function() {{
-                        dot.style.opacity = '0';
-                        ring.style.opacity = '0';
+                    D.addEventListener('pointerdown', function(e) {{
+                        if (e.pointerType === 'touch') return;
+                        moveCursorTo(e.clientX, e.clientY, e.target);
+                        triggerRipple(e.clientX, e.clientY);
+                    }}, {{passive: true}});
+
+                    D.documentElement.addEventListener('mouseleave', function(e) {{
+                        if (!e.relatedTarget && !e.toElement) {{
+                            visible = false;
+                            ptr.style.opacity = '0';
+                            ring.style.opacity = '0';
+                        }}
                     }});
 
-                    D.addEventListener('mousedown', function(e) {{
-                        var r = D.createElement('div');
-                        r.className = 'sm-click-ripple';
-                        r.style.left = e.clientX + 'px';
-                        r.style.top = e.clientY + 'px';
-                        D.body.appendChild(r);
-                        setTimeout(function() {{ if (r.parentNode) r.parentNode.removeChild(r); }}, 580);
-                    }}, {{passive: true}});
-
-                    function cursorFollow() {{
-                        rx += (tx - rx) * 0.24;
-                        ry += (ty - ry) * 0.24;
-                        ring.style.left = rx + 'px';
-                        ring.style.top = ry + 'px';
-                        W.requestAnimationFrame(cursorFollow);
-                    }}
-                    W.requestAnimationFrame(cursorFollow);
+                    W.addEventListener('blur', function() {{
+                        visible = false;
+                        ptr.style.opacity = '0';
+                        ring.style.opacity = '0';
+                    }});
                 }}
 
                 // ── C. Web Audio Futuristic Sound Engine + HUD ──
@@ -460,8 +582,16 @@ def _inject_parent_runtime(pending_cues: list) -> None:
                     }}
                 }}, {{passive: true}});
 
+                W.__smEnsureUI = function() {{
+                    if (W.__smCursorDesk) D.body.classList.add('sm-cursor-enabled');
+                    mountHud();
+                    syncHud();
+                }};
                 W.__smFuturisticEngine = true;
             }}
+
+            // Keep cursor active and HUD mounted across Streamlit page switches & reruns
+            if (W.__smEnsureUI) W.__smEnsureUI();
 
             // Play any queued server-triggered sound cues (e.g. success after submit/switch_page)
             var cues = {cues_json};

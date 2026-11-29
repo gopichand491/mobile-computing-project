@@ -29,7 +29,9 @@ from modules.voice_assistant import (
     _clean_for_tts,
     _detect_mime_type,
     get_voice_history,
+    get_windows_audio_input_diagnostics,
     inspect_audio_bytes,
+    is_virtual_mic_name,
     normalize_wav_to_pcm16,
     synthesize_speech,
     synthesize_speech_detailed,
@@ -114,6 +116,20 @@ class TestAudioValidationAndNormalization(unittest.TestCase):
         tel = inspect_audio_bytes(silent_wav)
         self.assertTrue(tel["valid"])
         self.assertTrue(tel["is_silent"])
+        self.assertFalse(tel["voice_detected"])
+
+    def test_identifies_virtual_drivers_and_reports_diagnostics(self):
+        self.assertTrue(is_virtual_mic_name("Microphone (DeskIn(R) Virtual Audio)"))
+        self.assertFalse(is_virtual_mic_name("Microphone Array (2- Realtek(R) Audio)"))
+        diag = get_windows_audio_input_diagnostics()
+        self.assertIn("devices", diag)
+        self.assertIn("has_virtual_default", diag)
+
+    def test_virtual_driver_silence_error_guides_user(self):
+        silent_wav = _make_pcm16_wav_bytes(duration_sec=1.0, amp=1)
+        res = transcribe_audio(silent_wav, language="English", device_label="Microphone (DeskIn(R) Virtual Audio)")
+        self.assertEqual(res["text"], "")
+        self.assertIn("virtual driver", res["error"].lower())
 
     def test_normalizes_float32_wav_and_boosts_quiet_gain(self):
         from scipy.io import wavfile

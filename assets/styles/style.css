@@ -234,71 +234,98 @@ section[data-testid="stMain"] .block-container {
 }
 
 /* ==================================================================
-   CUSTOM CURSOR & PARTICLE TRAIL (Desktop fine-pointer only)
-   Note: Uses pointer-events:none so text selection & clicks always pass through cleanly.
+   CUSTOM GPU NEON CURSOR, TRAIL CANVAS & CLICK RIPPLES
+   - Eliminates overlap with OS arrow cursor via `body.sm-cursor-enabled`
+   - Preserves native I-beam cursor over text inputs & textareas
+   - Pure GPU transform positioning (zero layout thrash / zero lag)
    ================================================================== */
 
-#sm-cursor-dot,
+@media (hover: hover) and (pointer: fine) {
+    body.sm-cursor-enabled,
+    body.sm-cursor-enabled a,
+    body.sm-cursor-enabled button,
+    body.sm-cursor-enabled [role="button"],
+    body.sm-cursor-enabled [role="tab"],
+    body.sm-cursor-enabled [data-testid="stSidebarNav"] a,
+    body.sm-cursor-enabled .glass-card,
+    body.sm-cursor-enabled .workflow-card,
+    body.sm-cursor-enabled .career-card,
+    body.sm-cursor-enabled summary {
+        cursor: none !important;
+    }
+
+    body.sm-cursor-enabled input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    body.sm-cursor-enabled textarea,
+    body.sm-cursor-enabled [contenteditable="true"] {
+        cursor: text !important;
+    }
+
+    body.sm-cursor-enabled select,
+    body.sm-cursor-enabled input[type="range"] {
+        cursor: pointer !important;
+    }
+}
+
+#sm-cursor-fx {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none !important;
+    z-index: 2147483645;
+}
+
 #sm-cursor-ring,
-.sm-cursor-particle,
-.sm-click-ripple {
+#sm-cursor-pointer {
     pointer-events: none !important;
     position: fixed;
     top: 0;
     left: 0;
-    z-index: 2147483647;
-    transform: translate(-50%, -50%);
-}
-
-#sm-cursor-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: radial-gradient(circle, #FFFFFF 0%, #00F5D4 60%, #00D4FF 100%);
-    box-shadow: 0 0 12px rgba(0, 245, 212, 0.9), 0 0 24px rgba(0, 212, 255, 0.65);
-    transition: width 0.15s ease, height 0.15s ease, background 0.2s ease, opacity 0.2s ease;
+    will-change: transform, opacity;
     opacity: 0;
 }
 
 #sm-cursor-ring {
     width: 34px;
     height: 34px;
+    margin-left: -17px;
+    margin-top: -17px;
     border-radius: 50%;
-    border: 1.8px solid rgba(0, 212, 255, 0.72);
-    background: radial-gradient(circle, rgba(0, 212, 255, 0.08), transparent 70%);
-    box-shadow: 0 0 16px rgba(123, 47, 255, 0.32);
-    transition: width 0.22s ease, height 0.22s ease, border-color 0.22s ease, background 0.22s ease, opacity 0.2s ease;
-    opacity: 0;
+    border: 1.6px solid rgba(0, 212, 255, 0.78);
+    background: radial-gradient(circle, rgba(0, 212, 255, 0.08), transparent 72%);
+    box-shadow: 0 0 14px rgba(0, 212, 255, 0.35), 0 0 24px rgba(123, 47, 255, 0.22);
+    z-index: 2147483646;
+    transition: width 0.18s ease, height 0.18s ease, margin 0.18s ease, border-color 0.18s ease, background 0.18s ease, opacity 0.14s ease;
 }
 
 #sm-cursor-ring.is-hover {
     width: 48px;
     height: 48px;
+    margin-left: -24px;
+    margin-top: -24px;
     border-color: #FF2E93;
-    background: radial-gradient(circle, rgba(255, 46, 147, 0.16), rgba(123, 47, 255, 0.08), transparent 72%);
-    box-shadow: 0 0 22px rgba(255, 46, 147, 0.45);
+    background: radial-gradient(circle, rgba(255, 46, 147, 0.18), rgba(123, 47, 255, 0.09), transparent 75%);
+    box-shadow: 0 0 22px rgba(255, 46, 147, 0.55), 0 0 36px rgba(0, 212, 255, 0.25);
 }
 
-#sm-cursor-ring.is-text {
-    width: 18px;
-    height: 28px;
-    border-radius: 6px;
+#sm-cursor-ring.is-down {
+    width: 26px;
+    height: 26px;
+    margin-left: -13px;
+    margin-top: -13px;
     border-color: #00F5D4;
-    opacity: 0.55 !important;
 }
 
-.sm-cursor-particle {
-    border-radius: 50%;
-    transition: transform 0.55s ease-out, opacity 0.55s ease-out;
+#sm-cursor-pointer {
+    width: 22px;
+    height: 22px;
+    z-index: 2147483647;
+    filter: drop-shadow(0 0 6px rgba(0, 212, 255, 0.85));
+    transition: opacity 0.12s ease;
 }
 
-.sm-click-ripple {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    border: 2px solid rgba(0, 212, 255, 0.9);
-    box-shadow: 0 0 16px rgba(255, 46, 147, 0.5);
-    animation: cursorRipple 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+#sm-cursor-pointer.is-hover {
+    filter: drop-shadow(0 0 9px rgba(255, 46, 147, 0.95));
 }
 
 /* ==================================================================
@@ -999,7 +1026,7 @@ div[data-testid="stDialog"] div[role="dialog"] {
     h1 { font-size: 1.55rem !important; }
     h2 { font-size: 1.25rem !important; }
     .sm-geo-cube, .sm-geo-ring { display: none; }
-    #sm-cursor-dot, #sm-cursor-ring { display: none !important; }
+    #sm-cursor-ring, #sm-cursor-pointer, #sm-cursor-fx { display: none !important; }
 
     .glass-card:hover,
     .career-card:hover,
@@ -1037,7 +1064,7 @@ div[data-testid="stDialog"] div[role="dialog"] {
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
     }
-    .sm-scene-bg, #sm-cursor-dot, #sm-cursor-ring {
+    .sm-scene-bg, #sm-cursor-ring, #sm-cursor-pointer, #sm-cursor-fx {
         display: none !important;
     }
 }

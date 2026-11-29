@@ -32,6 +32,7 @@ if os.path.exists(css_path):
     with open(css_path, "r", encoding="utf-8", errors="replace") as f:
         st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
+from assets.mic_component import render_smart_mic_recorder
 from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, render_futuristic_footer
 inject_premium_ui("voice")
 
@@ -40,7 +41,9 @@ from modules.student_registration import get_student_by_id, get_student_skills
 from modules.voice_assistant import (
     SUPPORTED_LANGUAGES,
     get_voice_history,
+    get_windows_audio_input_diagnostics,
     inspect_audio_bytes,
+    is_virtual_mic_name,
     synthesize_speech_detailed,
     transcribe_audio,
     voice_chat,
@@ -54,7 +57,9 @@ for k, default in [
     ("voice_stt_engine", ""),
     ("voice_stt_error", ""),
     ("voice_last_audio_hash", ""),
+    ("voice_last_comp_nonce", 0),
     ("voice_last_telemetry", None),
+    ("voice_hw_diag", {}),
     ("voice_last_rec_bytes", b""),
     ("voice_last_rec_mime", "audio/wav"),
     ("voice_show_rec_replay", False),
@@ -220,7 +225,12 @@ def _submit_voice_question(question_text: str, stt_label: str = "Typed / Prompt"
     st.session_state["voice_audio_nonce"] += 1
 
 
-def _process_recorded_audio(raw_bytes: bytes, mime_type: str, ask_immediately: bool) -> None:
+def _process_recorded_audio(
+    raw_bytes: bytes,
+    mime_type: str,
+    ask_immediately: bool,
+    device_label: str = "",
+) -> None:
     """Inspect telemetry, run STT, update session text state, and optionally submit to AI."""
     telemetry = inspect_audio_bytes(raw_bytes, declared_mime=mime_type)
     st.session_state["voice_last_telemetry"] = telemetry
@@ -232,6 +242,7 @@ def _process_recorded_audio(raw_bytes: bytes, mime_type: str, ask_immediately: b
         mime_type=mime_type,
         api_key=gemini_key,
         language=language,
+        device_label=device_label,
     )
     if stt_res["text"]:
         st.session_state["voice_recognized_text"] = stt_res["text"]
@@ -245,14 +256,84 @@ def _process_recorded_audio(raw_bytes: bytes, mime_type: str, ask_immediately: b
         st.session_state["voice_stt_error"] = stt_res["error"]
 
 
+# ── Local OS Microphone Diagnostics ───────────────────────────────────────────
+win_diag = get_windows_audio_input_diagnostics()
+win_default_mic = win_diag.get("default_device", "")
+win_phys_mics = win_diag.get("physical_candidates", [])
+
 # ── Main Tabs ─────────────────────────────────────────────────────────────────
 tab_live, tab_sqlite_hist = st.tabs(["🎙️ Voice Assistant", "📜 Saved History (SQLite)"])
 
 with tab_live:
-    col_mic, col_dict = st.columns([1.3, 1.0])
+    if win_diag.get("has_virtual_default"):
+        phys_str = ", ".join(f"`{m}`" for m in win_phys_mics) if win_phys_mics else "a physical laptop/USB microphone"
+        st.warning(
+            f"⚠️ **System Default Input Warning:** Windows default recording device is currently set to virtual driver "
+            f"`{win_default_mic}` (which captures silent ~1 amplitude). "
+            f"The **Hardware Microphone Studio** below automatically selects {phys_str}. "
+            f"To fix Chrome's built-in `st.audio_input` and Dictation too, set your physical mic as default in Windows *Settings → System → Sound → Input*."
+        )
+
+    col_mic, col_native = st.columns([1.55, 1.0])
 
     with col_mic:
-        st.markdown("#### 🎤 1. Record / Stop Microphone")
+        st.markdown("#### 🎛️ 1. Hardware Microphone Studio & Live Dictation")
+        comp_val = render_smart_mic_recorder(
+            language=language,
+            speech_locale=speech_locale,
+            win_default_mic=win_default_mic,
+            win_physical_mics=win_phys_mics,
+            key="sm_hw_mic_component",
+        )
+        if isinstance(comp_val, dict):
+            c_nonce = comp_val.get("nonce", 0)
+            if c_nonce and c_nonce != st.session_state["voice_last_comp_nonce"]:
+                st.session_state["voice_last_comp_nonce"] = c_nonce
+                action = comp_val.get("action")
+                if action == "recording" and comp_val.get("wav_b64"):
+                    try:
+                        hw_wav = base64.b64decode(comp_val["wav_b64"])
+                    except Exception:
+                        hw_wav = b""
+                    if hw_wav:
+                        st.session_state["voice_last_audio_hash"] = hashlib.sha256(hw_wav).hexdigest()
+                        st.session_state["voice_hw_diag"] = {
+                            "device_label": comp_val.get("device_label", ""),
+                            "permission_state": comp_val.get("permission_state", "granted"),
+                            "track_muted": bool(comp_val.get("track_muted", False)),
+                            "native_sample_rate": comp_val.get("native_sample_rate", 48000),
+                        }
+                        with st.status("🎧 Processing hardware mic audio → STT → AI → Voice…", expanded=True) as st_box:
+                            _process_recorded_audio(
+                                hw_wav,
+                                "audio/wav",
+                                ask_immediately=auto_submit_mic,
+                                device_label=comp_val.get("device_label", ""),
+                            )
+                            if st.session_state["voice_recognized_text"]:
+                                st_box.update(label="✅ Hardware mic voice processed cleanly!", state="complete", expanded=False)
+                            else:
+                                st_box.update(label="⚠️ Speech processing failed", state="error", expanded=True)
+                elif action == "dictation" and comp_val.get("transcript"):
+                    d_text = str(comp_val["transcript"]).strip()
+                    st.session_state["voice_hw_diag"] = {
+                        "device_label": comp_val.get("device_label", "Browser Dictation"),
+                        "permission_state": comp_val.get("permission_state", "granted"),
+                        "track_muted": False,
+                    }
+                    st.session_state["voice_recognized_text"] = d_text
+                    st.session_state["voice_input_ver"] += 1
+                    st.session_state["voice_stt_engine"] = f"Web Speech Dictation ({comp_val.get('lang_locale', speech_locale)})"
+                    st.session_state["voice_stt_error"] = ""
+                    if auto_submit_mic:
+                        with st.spinner("🤔 Asking AI & synthesizing spoken response…"):
+                            _submit_voice_question(d_text, stt_label=st.session_state["voice_stt_engine"])
+                elif action == "dictation_error":
+                    st.session_state["voice_stt_error"] = comp_val.get("error_message") or "Browser dictation reported an error."
+
+    with col_native:
+        st.markdown("#### 🎤 2. Native Streamlit Mic & File Upload")
+        st.caption("Uses OS default mic. If silent (`Peak ≈ 1`), use Hardware Mic Studio on the left or change Windows Default Input.")
         try:
             audio_file = st.audio_input(
                 "Tap Mic to Record · Speak · Tap Stop" if not is_telugu else "మైక్ నొక్కి మాట్లాడండి · పూర్తయ్యాక Stop నొక్కండి",
@@ -273,51 +354,7 @@ with tab_live:
             )
         active_source = audio_file if audio_file is not None else uploaded_audio
 
-    with col_dict:
-        st.markdown("#### 🌐 Alternative: Live Browser Dictation")
-        st.caption(f"Optional desktop Chrome/Edge Web Speech API ({speech_locale}). Open on `localhost` or `https://` for mic permissions.")
-        components.html(f"""
-        <div style="background:rgba(10,22,40,0.75); border:1px solid rgba(0,212,255,0.25);
-                    border-radius:10px; padding:12px; color:#E0ECF8; font-family:Inter,sans-serif;">
-            <button id="recBtn" onclick="startDictation()" style="
-                background:linear-gradient(135deg,#00D4FF,#7B2FFF); color:white; border:none;
-                border-radius:8px; padding:9px 14px; font-weight:700; cursor:pointer; width:100%;">
-                🎙️ Live Dictate ({speech_locale})
-            </button>
-            <p id="dictOut" style="font-size:12px; color:#90CAF9; margin:8px 0 0 0; min-height:36px;">
-                If mic permission fails, check your browser padlock icon → Site settings → Allow Microphone, or use localhost:8501.
-            </p>
-        </div>
-        <script>
-        function startDictation() {{
-            const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-            const out = document.getElementById('dictOut');
-            if (!window.isSecureContext) {{
-                out.innerText = '⚠️ Browser blocked microphone on insecure HTTP origin. Open http://localhost:8501 or HTTPS.';
-                return;
-            }}
-            if (!SR) {{
-                out.innerText = 'Web Speech API unavailable here. Use the microphone recorder on the left.';
-                return;
-            }}
-            const recog = new SR();
-            recog.lang = '{speech_locale}';
-            recog.interimResults = false;
-            out.innerText = '🔴 Listening ({speech_locale})... Speak clearly now.';
-            recog.onresult = function(e) {{
-                const text = e.results[0][0].transcript;
-                out.innerText = '✅ Recognized: "' + text + '" (copied to clipboard — paste below)';
-                if (navigator.clipboard) navigator.clipboard.writeText(text).catch(()=>{{}});
-            }};
-            recog.onerror = function(e) {{
-                out.innerText = '⚠️ Microphone error: ' + e.error + '. Check site microphone permission & device.';
-            }};
-            recog.start();
-        }}
-        </script>
-        """, height=130)
-
-    # Full-width Recording Processing, Telemetry, Replay & Explicit Process Controls
+    # Native st.audio_input / Upload Processing
     if active_source is not None:
         raw_bytes = active_source.getvalue() if hasattr(active_source, "getvalue") else bytes(active_source)
         audio_hash = hashlib.sha256(raw_bytes).hexdigest()
@@ -325,13 +362,22 @@ with tab_live:
 
         if audio_hash != st.session_state["voice_last_audio_hash"]:
             st.session_state["voice_last_audio_hash"] = audio_hash
+            source_dev_label = win_default_mic or "Browser Default Mic"
+            if uploaded_audio is not None and active_source is uploaded_audio:
+                source_dev_label = f"Uploaded File ({getattr(uploaded_audio, 'name', 'audio')})"
+            st.session_state["voice_hw_diag"] = {
+                "device_label": source_dev_label,
+                "permission_state": "granted" if audio_file is not None else "file",
+                "track_muted": False,
+            }
             with st.status("🎧 Processing recorded voice → Speech-to-Text → AI Response → Audio…", expanded=True) as st_box:
                 t_preview = inspect_audio_bytes(raw_bytes, declared_mime=declared_mime)
                 st.write(
                     f"Captured: **{t_preview['mime_type']}** · **{t_preview['size_bytes']:,} bytes** · "
-                    f"**{t_preview['sample_rate']} Hz** · **{t_preview['duration_sec']}s** · Peak amplitude: **{t_preview['peak']}**"
+                    f"**{t_preview['sample_rate']} Hz** · **{t_preview['duration_sec']}s** · "
+                    f"Peak: **{t_preview['peak']}** · RMS: **{t_preview['rms']}**"
                 )
-                _process_recorded_audio(raw_bytes, declared_mime, ask_immediately=auto_submit_mic)
+                _process_recorded_audio(raw_bytes, declared_mime, ask_immediately=auto_submit_mic, device_label=source_dev_label)
                 if st.session_state["voice_recognized_text"]:
                     st_box.update(label="✅ Voice processed cleanly!", state="complete", expanded=False)
                 else:
@@ -340,24 +386,41 @@ with tab_live:
     # Display Recorded Audio Telemetry + Process / Replay Controls whenever a recording exists
     rec_bytes = st.session_state.get("voice_last_rec_bytes") or b""
     rec_tel = st.session_state.get("voice_last_telemetry")
+    hw_diag = st.session_state.get("voice_hw_diag") or {}
     if rec_bytes and rec_tel:
-        sig_badge = (
-            '<span style="color:#FF8A80; font-weight:700;">⚠️ Silent / Muted Mic</span>'
-            if rec_tel.get("is_silent")
-            else '<span style="color:#00F5D4; font-weight:700;">✅ Good Audio Signal</span>'
-        )
+        q_state = rec_tel.get("signal_quality", "silent" if rec_tel.get("is_silent") else "good")
+        if q_state == "silent":
+            sig_badge = '<span style="color:#FF2E93; font-weight:700;">❌ Silent / Muted / Virtual Input</span>'
+        elif rec_tel.get("voice_detected"):
+            sig_badge = '<span style="color:#00F5D4; font-weight:700;">🎙️ Real Voice Signal Detected</span>'
+        else:
+            sig_badge = '<span style="color:#FFD166; font-weight:700;">⚠️ Weak Audio Signal (Speak Closer)</span>'
+
+        dev_disp = html.escape(str(hw_diag.get("device_label") or win_default_mic or "Browser Default"))
+        perm_disp = html.escape(str(hw_diag.get("permission_state") or "granted"))
+        muted_disp = "YES ⚠️" if hw_diag.get("track_muted") else "No"
+
         st.markdown(f"""
-        <div style="background:rgba(0,212,255,0.05); border:1px solid rgba(0,212,255,0.2);
-                    border-radius:10px; padding:0.65rem 1rem; margin:0.4rem 0 0.8rem 0; font-size:0.84rem; color:#B0C4DE;">
-            🎚️ <strong>Captured Audio Telemetry:</strong>
+        <div style="background:rgba(0,212,255,0.06); border:1px solid rgba(0,212,255,0.25);
+                    border-radius:12px; padding:0.75rem 1.05rem; margin:0.5rem 0 0.85rem 0; font-size:0.84rem; color:#B8CBE6; line-height:1.55;">
+            🎚️ <strong>Microphone Diagnostics &amp; Audio Telemetry:</strong><br/>
+            Input Device: <strong>{dev_disp}</strong> &nbsp;|&nbsp;
+            Permission: <code>{perm_disp}</code> &nbsp;|&nbsp;
+            Muted: <strong>{muted_disp}</strong><br/>
             Format: <code>{rec_tel.get('mime_type')}</code> ({rec_tel.get('bit_depth', 16)}-bit) &nbsp;|&nbsp;
             Sample Rate: <strong>{rec_tel.get('sample_rate', 0):,} Hz</strong> &nbsp;|&nbsp;
-            Channels: <strong>{rec_tel.get('channels', 1)}</strong> &nbsp;|&nbsp;
             Duration: <strong>{rec_tel.get('duration_sec', 0.0):.2f}s</strong> &nbsp;|&nbsp;
             Size: <strong>{rec_tel.get('size_bytes', 0):,} bytes</strong> &nbsp;|&nbsp;
-            Peak: <strong>{rec_tel.get('peak', 0)}</strong> &nbsp;|&nbsp; {sig_badge}
+            Peak: <strong>{rec_tel.get('peak', 0)}</strong> &nbsp;|&nbsp;
+            RMS: <strong>{rec_tel.get('rms', 0.0)}</strong> &nbsp;|&nbsp; {sig_badge}
         </div>
         """, unsafe_allow_html=True)
+
+        if rec_tel.get("is_silent") and is_virtual_mic_name(str(hw_diag.get("device_label", ""))):
+            st.error(
+                f"🔇 Audio came from virtual driver `{hw_diag.get('device_label')}` (`Peak={rec_tel.get('peak')}`). "
+                "Use the **Hardware Microphone Studio** dropdown on the left to pick your physical microphone (e.g. Realtek Microphone Array) and record again."
+            )
 
         c_proc, c_rep_rec, c_hide_rec = st.columns([1.4, 1.3, 1.3])
         with c_proc:
