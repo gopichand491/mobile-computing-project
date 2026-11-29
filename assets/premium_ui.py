@@ -52,615 +52,751 @@ def queue_sound(cue: str) -> None:
 # 3. PARENT-DOCUMENT 3D CANVAS, CURSOR & SOUND ENGINE INJECTOR
 # ═══════════════════════════════════════════════════════════════════════════════
 
+_PARENT_RUNTIME_JS = r"""
+(function() {
+    try {
+        var W = window;
+        var D = document;
+        if (!D || !D.body) return;
+
+        var ENGINE_VER = 4;
+        if (W.__smEngineVer === ENGINE_VER) {
+            if (W.__smEnsureUI) W.__smEnsureUI();
+            return;
+        }
+        W.__smEngineVer = ENGINE_VER;
+        W.__smFuturisticEngine = true;
+
+        var reducedMotion = !!(W.matchMedia && W.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        var cores = (W.navigator && W.navigator.hardwareConcurrency) || 4;
+        var mem = (W.navigator && W.navigator.deviceMemory) || 4;
+        var saveData = !!(W.navigator && W.navigator.connection && W.navigator.connection.saveData);
+        var lowPerf = reducedMotion || cores <= 2 || mem <= 2 || saveData;
+
+        // Clean any legacy elements from earlier versions
+        ['sm-cursor-fx', 'sm-cursor-ring', 'sm-cursor-pointer'].forEach(function(oldId) {
+            var el = D.getElementById(oldId);
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+        });
+
+        // ── A. Lightweight 3D Wireframe Polyhedrons + Particles Canvas ──
+        if (!lowPerf && !D.getElementById('sm-bg-canvas')) {
+            var cvs = D.createElement('canvas');
+            cvs.id = 'sm-bg-canvas';
+            cvs.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:0;opacity:0.78;';
+            D.body.appendChild(cvs);
+
+            var ctx = cvs.getContext('2d');
+            var width = 0, height = 0;
+            function resizeCanvas() {
+                width = cvs.width = W.innerWidth || 1280;
+                height = cvs.height = W.innerHeight || 720;
+            }
+            resizeCanvas();
+            W.addEventListener('resize', resizeCanvas, {passive: true});
+
+            var phi = (1 + Math.sqrt(5)) / 2;
+            var rawV = [
+                [-1, phi, 0], [1, phi, 0], [-1, -phi, 0], [1, -phi, 0],
+                [0, -1, phi], [0, 1, phi], [0, -1, -phi], [0, 1, -phi],
+                [phi, 0, -1], [phi, 0, 1], [-phi, 0, -1], [-phi, 0, 1]
+            ];
+            var icoEdges = [
+                [0,11],[0,5],[0,1],[0,7],[0,10],[1,5],[5,11],[11,10],[10,7],[7,1],
+                [3,9],[3,4],[3,2],[3,6],[3,8],[4,9],[9,8],[8,6],[6,2],[2,4],
+                [1,9],[5,4],[11,2],[10,6],[7,8],[0,1],[1,8],[5,9],[11,4],[10,2],[7,6]
+            ];
+            var octV = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+            var octEdges = [[0,2],[0,3],[0,4],[0,5],[1,2],[1,3],[1,4],[1,5],[2,4],[4,3],[3,5],[5,2]];
+
+            var pCount = (width < 768) ? 12 : 28;
+            var parts = [];
+            var hues = ['#00D4FF', '#7B2FFF', '#FF2E93', '#00F5D4', '#FFD166'];
+            for (var i = 0; i < pCount; i++) {
+                parts.push({
+                    x: Math.random(),
+                    y: Math.random(),
+                    z: 0.3 + Math.random() * 0.9,
+                    vy: -0.0004 - Math.random() * 0.0006,
+                    vx: (Math.random() - 0.5) * 0.0003,
+                    r: 1.2 + Math.random() * 2.2,
+                    c: hues[i % hues.length]
+                });
+            }
+
+            var mx = 0.5, my = 0.5, t = 0, lastBgTs = 0;
+            W.addEventListener('pointermove', function(e) {
+                if (e.pointerType !== 'touch') {
+                    mx = e.clientX / Math.max(1, width);
+                    my = e.clientY / Math.max(1, height);
+                }
+            }, {capture: true, passive: true});
+
+            function projectPoly(verts, edges, cx, cy, scale, rx, ry, strokeColor, nodeColor) {
+                var sinX = Math.sin(rx), cosX = Math.cos(rx);
+                var sinY = Math.sin(ry), cosY = Math.cos(ry);
+                var pts = [];
+                for (var i = 0; i < verts.length; i++) {
+                    var x = verts[i][0], y = verts[i][1], z = verts[i][2];
+                    var y1 = y * cosX - z * sinX;
+                    var z1 = y * sinX + z * cosX;
+                    var x2 = x * cosY + z1 * sinY;
+                    var z2 = -x * sinY + z1 * cosY;
+                    var fov = 4.2 / (4.2 + z2);
+                    pts.push([cx + x2 * scale * fov, cy + y1 * scale * fov, fov]);
+                }
+                ctx.lineWidth = 1.1;
+                ctx.strokeStyle = strokeColor;
+                ctx.beginPath();
+                for (var e = 0; e < edges.length; e++) {
+                    var a = pts[edges[e][0]], b = pts[edges[e][1]];
+                    ctx.moveTo(a[0], a[1]);
+                    ctx.lineTo(b[0], b[1]);
+                }
+                ctx.stroke();
+                ctx.fillStyle = nodeColor;
+                for (var k = 0; k < pts.length; k++) {
+                    ctx.beginPath();
+                    ctx.arc(pts[k][0], pts[k][1], 2.2 * pts[k][2], 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            function animLoop(ts) {
+                if (!D.hidden && (!lastBgTs || ts - lastBgTs >= 32)) {
+                    lastBgTs = ts;
+                    t += 0.015;
+                    ctx.clearRect(0, 0, width, height);
+                    for (var i = 0; i < parts.length; i++) {
+                        var p = parts[i];
+                        p.y += p.vy;
+                        p.x += p.vx;
+                        if (p.y < -0.05) p.y = 1.05;
+                        if (p.x < -0.05) p.x = 1.05;
+                        if (p.x > 1.05) p.x = -0.05;
+                        var px = p.x * width + (mx - 0.5) * 18 * p.z;
+                        var py = p.y * height + (my - 0.5) * 18 * p.z;
+                        ctx.globalAlpha = 0.36 * p.z;
+                        ctx.fillStyle = p.c;
+                        ctx.beginPath();
+                        ctx.arc(px, py, p.r, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                    ctx.globalAlpha = 1;
+                    if (width >= 768) {
+                        var parX = (mx - 0.5) * 26;
+                        var parY = (my - 0.5) * 26;
+                        projectPoly(rawV, icoEdges, width * 0.87 - parX, height * 0.24 - parY, 44, t * 0.7, t * 0.9, 'rgba(0,212,255,0.22)', 'rgba(0,245,212,0.55)');
+                        projectPoly(octV, octEdges, width * 0.14 + parX, height * 0.78 + parY, 46, -t * 0.8, t * 0.6, 'rgba(255,46,147,0.20)', 'rgba(123,47,255,0.55)');
+                    }
+                }
+                W.requestAnimationFrame(animLoop);
+            }
+            W.requestAnimationFrame(animLoop);
+        }
+
+        // ── B. Persistent Top-Level Custom Futuristic Arrow + Magnetic Ring + Trail ──
+        var cursorDesktopCapable = !!(W.matchMedia && W.matchMedia('(hover: hover) and (pointer: fine)').matches && !reducedMotion);
+        W.__smCursorDesk = cursorDesktopCapable;
+
+        if (cursorDesktopCapable) {
+            var fxCanvas = D.createElement('canvas');
+            fxCanvas.id = 'sm-cursor-fx';
+            fxCanvas.style.pointerEvents = 'none';
+            D.body.appendChild(fxCanvas);
+
+            var ring = D.createElement('div');
+            ring.id = 'sm-cursor-ring';
+            ring.style.pointerEvents = 'none';
+            D.body.appendChild(ring);
+
+            var ptr = D.createElement('div');
+            ptr.id = 'sm-cursor-pointer';
+            ptr.style.pointerEvents = 'none';
+            ptr.innerHTML =
+                '<svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" style="pointer-events:none;display:block;">' +
+                '<defs>' +
+                '<radialGradient id="smTipHalo" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(5 5) scale(8)">' +
+                '<stop offset="0%" stop-color="#00F5D4" stop-opacity="0.58"/><stop offset="100%" stop-color="#00D4FF" stop-opacity="0"/>' +
+                '</radialGradient>' +
+                '<linearGradient id="smPtrLeft" x1="3" y1="2" x2="14" y2="23" gradientUnits="userSpaceOnUse">' +
+                '<stop offset="0%" stop-color="#00F5D4"/><stop offset="60%" stop-color="#00D4FF"/><stop offset="100%" stop-color="#4D7CFE"/>' +
+                '</linearGradient>' +
+                '<linearGradient id="smPtrRight" x1="3" y1="2" x2="23" y2="15" gradientUnits="userSpaceOnUse">' +
+                '<stop offset="0%" stop-color="#38F9D7"/><stop offset="50%" stop-color="#7B2FFF"/><stop offset="100%" stop-color="#FF2E93"/>' +
+                '</linearGradient>' +
+                '</defs>' +
+                '<circle cx="5" cy="5" r="7.5" fill="url(#smTipHalo)"/>' +
+                '<path d="M3 2L11.6 24.5L13.5 14.5Z" fill="url(#smPtrLeft)"/>' +
+                '<path d="M3 2L24.5 12.6L13.5 14.5Z" fill="url(#smPtrRight)"/>' +
+                '<path d="M3 2L24.5 12.6L14.2 14.6L11.6 24.5L3 2Z" stroke="#ECFEFF" stroke-width="1.35" stroke-linejoin="round"/>' +
+                '<circle cx="11.2" cy="11.2" r="1.45" fill="#FFFFFF"/>' +
+                '</svg>';
+            D.body.appendChild(ptr);
+
+            var fxCtx = fxCanvas.getContext('2d');
+            var fxW = 0, fxH = 0;
+            function resizeFx() {
+                var dpr = Math.min(1.5, W.devicePixelRatio || 1);
+                fxW = W.innerWidth || 1280;
+                fxH = W.innerHeight || 720;
+                fxCanvas.width = Math.round(fxW * dpr);
+                fxCanvas.height = Math.round(fxH * dpr);
+                if (fxCtx) fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            }
+            resizeFx();
+            W.addEventListener('resize', resizeFx, {passive: true});
+
+            var trail = [];
+            var ripples = [];
+            var trailHues = ['#00F5D4', '#00D4FF', '#7B2FFF', '#FF2E93'];
+            var stPtr = W.__smPtrState || { x: -200, y: -200, visible: false };
+            W.__smPtrState = stPtr;
+
+            var tx = stPtr.x, ty = stPtr.y;
+            var rx = tx, ry = ty;
+            var lastSpawnX = tx, lastSpawnY = ty;
+            var visible = !!stPtr.visible;
+            var suppressForText = false;
+            var isHoverState = false;
+            var downUntil = 0;
+            var pendingTarget = null;
+            var lastCheckedTarget = null;
+            var pointerDirty = visible;
+            var mainRaf = 0;
+            var lastSpawn = 0;
+
+            function ensureCursorNodesMounted() {
+                if (!D.body) return;
+                if (!D.body.contains(fxCanvas)) D.body.appendChild(fxCanvas);
+                if (!D.body.contains(ring)) D.body.appendChild(ring);
+                if (!D.body.contains(ptr)) D.body.appendChild(ptr);
+            }
+
+            function resolveElementTarget(tgt, cx, cy) {
+                try {
+                    if (tgt && tgt.nodeType === 1) return tgt;
+                    if (tgt && tgt.parentElement) return tgt.parentElement;
+                    if (cx >= 0 && cy >= 0 && D.elementFromPoint) return D.elementFromPoint(cx, cy);
+                } catch(e) {}
+                return null;
+            }
+
+            function applyHoverClasses(rawTgt, cx, cy) {
+                var tgt = resolveElementTarget(rawTgt, cx, cy);
+                if (!tgt) {
+                    suppressForText = false;
+                    isHoverState = false;
+                    ring.classList.remove('is-hover');
+                    ptr.classList.remove('is-hover');
+                    lastCheckedTarget = null;
+                    return;
+                }
+                if (tgt === lastCheckedTarget && D.contains(tgt)) return;
+                lastCheckedTarget = tgt;
+                if (!tgt.closest) {
+                    suppressForText = false;
+                    isHoverState = false;
+                } else {
+                    var isSelectBox = !!tgt.closest('[data-baseweb="select"], [role="combobox"], [role="listbox"]');
+                    var isNativeText = !isSelectBox && !!tgt.closest('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([readonly]), textarea, [contenteditable="true"]');
+                    var isInter = isSelectBox || !!tgt.closest('button, a, [role="button"], [role="tab"], [role="option"], .glass-card, .workflow-card, .career-card, .sm-badge-card, [data-testid="stMetric"], summary');
+                    suppressForText = isNativeText;
+                    isHoverState = !isNativeText && isInter;
+                }
+                ring.classList.toggle('is-hover', isHoverState);
+                ptr.classList.toggle('is-hover', isHoverState);
+            }
+
+            function renderImmediatePointer() {
+                if (!visible) return;
+                var now = (W.performance && W.performance.now) ? W.performance.now() : Date.now();
+                var isDownNow = now < downUntil;
+                var ptrScale = isDownNow ? 0.88 : (isHoverState ? 1.12 : 1);
+                ptr.style.transform = 'translate3d(' + tx + 'px,' + ty + 'px,0) scale(' + ptrScale + ')';
+                var op = suppressForText ? '0' : '1';
+                if (ptr.style.opacity !== op) ptr.style.opacity = op;
+                if (ring.style.opacity !== op) ring.style.opacity = op;
+            }
+
+            function scheduleCursorFrame() {
+                if (!mainRaf) {
+                    mainRaf = W.requestAnimationFrame(stepCursorFrame);
+                }
+            }
+
+            function stepCursorFrame(now) {
+                mainRaf = 0;
+                try {
+                    ensureCursorNodesMounted();
+                    var keepRunning = false;
+                    var isDownNow = now < downUntil;
+                    ring.classList.toggle('is-down', isDownNow);
+
+                    if (pointerDirty) {
+                        pointerDirty = false;
+                        if (!visible) {
+                            rx = tx;
+                            ry = ty;
+                        }
+                        visible = true;
+                        stPtr.x = tx;
+                        stPtr.y = ty;
+                        stPtr.visible = true;
+                        D.body.classList.add('sm-cursor-enabled');
+                        applyHoverClasses(pendingTarget, tx, ty);
+                        renderImmediatePointer();
+
+                        if (!suppressForText) {
+                            var moveDist = Math.hypot(tx - lastSpawnX, ty - lastSpawnY);
+                            if (moveDist > 5 && now - lastSpawn > 16) {
+                                lastSpawn = now;
+                                lastSpawnX = tx;
+                                lastSpawnY = ty;
+                                if (trail.length >= 16) trail.shift();
+                                trail.push({
+                                    x: tx + 3,
+                                    y: ty + 3,
+                                    vx: (Math.random() - 0.5) * 0.55,
+                                    vy: (Math.random() - 0.5) * 0.55,
+                                    r: 2.0 + Math.random() * 1.4,
+                                    alpha: 0.78,
+                                    color: trailHues[(trail.length + Math.floor(Math.abs(tx))) % trailHues.length]
+                                });
+                            }
+                        }
+                    } else if (visible) {
+                        renderImmediatePointer();
+                    }
+
+                    if (isDownNow) keepRunning = true;
+
+                    // Fast responsive magnetic ring (GPU transform only)
+                    var dx = tx - rx;
+                    var dy = ty - ry;
+                    if (Math.abs(dx) > 0.45 || Math.abs(dy) > 0.45) {
+                        rx += dx * 0.65;
+                        ry += dy * 0.65;
+                        keepRunning = true;
+                    } else {
+                        rx = tx;
+                        ry = ty;
+                    }
+                    var ringScale = isDownNow ? 0.78 : (isHoverState ? 1.38 : 1);
+                    ring.style.transform = 'translate3d(' + rx.toFixed(1) + 'px,' + ry.toFixed(1) + 'px,0) scale(' + ringScale + ')';
+
+                    if (fxCtx && (trail.length > 0 || ripples.length > 0)) {
+                        fxCtx.clearRect(0, 0, fxW, fxH);
+                        for (var i = trail.length - 1; i >= 0; i--) {
+                            var p = trail[i];
+                            p.x += p.vx;
+                            p.y += p.vy;
+                            p.alpha *= 0.84;
+                            p.r *= 0.94;
+                            if (p.alpha < 0.05) {
+                                trail.splice(i, 1);
+                                continue;
+                            }
+                            fxCtx.globalAlpha = p.alpha;
+                            fxCtx.fillStyle = p.color;
+                            fxCtx.beginPath();
+                            fxCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                            fxCtx.fill();
+                        }
+                        for (var j = ripples.length - 1; j >= 0; j--) {
+                            var rp = ripples[j];
+                            rp.r += 3.6;
+                            rp.alpha *= 0.87;
+                            if (rp.alpha < 0.04) {
+                                ripples.splice(j, 1);
+                                continue;
+                            }
+                            fxCtx.globalAlpha = rp.alpha;
+                            fxCtx.strokeStyle = rp.color;
+                            fxCtx.lineWidth = 2;
+                            fxCtx.beginPath();
+                            fxCtx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+                            fxCtx.stroke();
+                        }
+                        fxCtx.globalAlpha = 1;
+                        if (trail.length > 0 || ripples.length > 0) keepRunning = true;
+                    } else if (fxCtx) {
+                        fxCtx.clearRect(0, 0, fxW, fxH);
+                    }
+
+                    if (keepRunning) scheduleCursorFrame();
+                } catch(e) {}
+            }
+
+            function queueMove(cx, cy, tgt) {
+                if (typeof cx !== 'number' || typeof cy !== 'number' || isNaN(cx) || isNaN(cy)) return;
+                tx = cx;
+                ty = cy;
+                if (!visible) {
+                    rx = cx;
+                    ry = cy;
+                }
+                visible = true;
+                stPtr.x = cx;
+                stPtr.y = cy;
+                stPtr.visible = true;
+                if (tgt) pendingTarget = tgt;
+                pointerDirty = true;
+                D.body.classList.add('sm-cursor-enabled');
+                applyHoverClasses(pendingTarget, tx, ty);
+                renderImmediatePointer();
+                scheduleCursorFrame();
+            }
+
+            function triggerRipple(cx, cy) {
+                var now = (W.performance && W.performance.now) ? W.performance.now() : Date.now();
+                downUntil = now + 130;
+                ring.classList.add('is-down');
+                if (ripples.length >= 6) ripples.shift();
+                ripples.push({ x: cx, y: cy, r: 6, alpha: 0.90, color: '#00F5D4' });
+                ripples.push({ x: cx, y: cy, r: 2, alpha: 0.70, color: '#FF2E93' });
+                pointerDirty = true;
+                renderImmediatePointer();
+                scheduleCursorFrame();
+            }
+
+            function releasePress() {
+                downUntil = 0;
+                ring.classList.remove('is-down');
+                pointerDirty = true;
+                renderImmediatePointer();
+                scheduleCursorFrame();
+            }
+
+            W.__smRelayPointer = function(px, py, tgt) { queueMove(px, py, tgt); };
+            W.__smRelayClick = function(px, py) { triggerRipple(px, py); };
+            W.__smRelayUp = function() { releasePress(); };
+
+            function handleTouchAbort() {
+                visible = false;
+                stPtr.visible = false;
+                downUntil = 0;
+                D.body.classList.remove('sm-cursor-enabled');
+                ptr.style.opacity = '0';
+                ring.style.opacity = '0';
+            }
+
+            function onMoveEvt(e) {
+                if (e.pointerType === 'touch') {
+                    handleTouchAbort();
+                    return;
+                }
+                queueMove(e.clientX, e.clientY, e.target);
+            }
+
+            function onDownEvt(e) {
+                if (e.pointerType === 'touch') return;
+                queueMove(e.clientX, e.clientY, e.target);
+                triggerRipple(e.clientX, e.clientY);
+            }
+
+            // Capture-phase listeners on window & document so clicks/drags/React portals/scrolls never freeze cursor
+            W.addEventListener('pointermove', onMoveEvt, {capture: true, passive: true});
+            W.addEventListener('mousemove', onMoveEvt, {capture: true, passive: true});
+            W.addEventListener('pointerdown', onDownEvt, {capture: true, passive: true});
+            W.addEventListener('mousedown', onDownEvt, {capture: true, passive: true});
+            W.addEventListener('pointerup', releasePress, {capture: true, passive: true});
+            W.addEventListener('mouseup', releasePress, {capture: true, passive: true});
+            W.addEventListener('dragend', releasePress, {capture: true, passive: true});
+            W.addEventListener('dragover', onMoveEvt, {capture: true, passive: true});
+
+            D.documentElement.addEventListener('mouseleave', function(e) {
+                if (!e.relatedTarget && !e.toElement) {
+                    visible = false;
+                    stPtr.visible = false;
+                    downUntil = 0;
+                    ptr.style.opacity = '0';
+                    ring.style.opacity = '0';
+                }
+            });
+
+            W.addEventListener('blur', function() {
+                downUntil = 0;
+                ring.classList.remove('is-down');
+            });
+
+            // Forward pointer coordinates from any visible same-origin component iframes (e.g. Hardware Mic Studio)
+            function bindIframe(ifr) {
+                try {
+                    if (!ifr || ifr.__smBoundCursor || (ifr.getAttribute('height') === '0')) return;
+                    ifr.__smBoundCursor = true;
+                    function hookWin() {
+                        try {
+                            var cw = ifr.contentWindow;
+                            if (!cw || cw.__smCursorHooked) return;
+                            cw.__smCursorHooked = true;
+                            var fwdMove = function(e) {
+                                if (e.pointerType === 'touch') return;
+                                var fr = ifr.getBoundingClientRect();
+                                queueMove(fr.left + e.clientX, fr.top + e.clientY, e.target);
+                            };
+                            var fwdDown = function(e) {
+                                if (e.pointerType === 'touch') return;
+                                var fr = ifr.getBoundingClientRect();
+                                queueMove(fr.left + e.clientX, fr.top + e.clientY, e.target);
+                                triggerRipple(fr.left + e.clientX, fr.top + e.clientY);
+                            };
+                            cw.addEventListener('pointermove', fwdMove, {capture: true, passive: true});
+                            cw.addEventListener('mousemove', fwdMove, {capture: true, passive: true});
+                            cw.addEventListener('pointerdown', fwdDown, {capture: true, passive: true});
+                            cw.addEventListener('pointerup', releasePress, {capture: true, passive: true});
+                        } catch(err) {}
+                    }
+                    hookWin();
+                    ifr.addEventListener('load', hookWin, {passive: true});
+                } catch(e) {}
+            }
+            D.querySelectorAll('iframe').forEach(bindIframe);
+            if (W.MutationObserver) {
+                var mo = new MutationObserver(function(muts) {
+                    for (var i = 0; i < muts.length; i++) {
+                        var added = muts[i].addedNodes;
+                        for (var j = 0; j < added.length; j++) {
+                            var node = added[j];
+                            if (node && node.nodeType === 1) {
+                                if (node.tagName === 'IFRAME') bindIframe(node);
+                                else if (node.querySelectorAll) node.querySelectorAll('iframe').forEach(bindIframe);
+                            }
+                        }
+                    }
+                });
+                mo.observe(D.body, {childList: true, subtree: true});
+            }
+
+            if (visible && tx >= 0 && ty >= 0) {
+                D.body.classList.add('sm-cursor-enabled');
+                renderImmediatePointer();
+                scheduleCursorFrame();
+            }
+        }
+
+        // ── C. Web Audio Futuristic Sound Engine + HUD ──
+        var storedEnabled = W.localStorage.getItem('sm_sound_enabled');
+        var enabled = (storedEnabled === null) ? true : (storedEnabled === 'true');
+        var volume = parseFloat(W.localStorage.getItem('sm_sound_volume') || '0.35');
+        if (isNaN(volume)) volume = 0.35;
+
+        var audioCtx = null;
+        var unlocked = false;
+
+        function unlockAudio() {
+            if (unlocked) return;
+            unlocked = true;
+            try {
+                var AC = W.AudioContext || W.webkitAudioContext;
+                if (AC && !audioCtx) audioCtx = new AC();
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+            } catch(e) {}
+        }
+        D.addEventListener('pointerdown', unlockAudio, {once: true, capture: true, passive: true});
+        D.addEventListener('keydown', unlockAudio, {once: true, capture: true, passive: true});
+
+        function isVoiceBusy() {
+            try {
+                var auds = D.querySelectorAll('audio');
+                for (var i = 0; i < auds.length; i++) {
+                    if (!auds[i].paused && !auds[i].ended && auds[i].currentTime > 0) return true;
+                }
+                if (W.speechSynthesis && W.speechSynthesis.speaking) return true;
+                var stopRec = D.querySelector('[data-testid="stAudioInput"] button[aria-label*="Stop"]');
+                if (stopRec) return true;
+            } catch(e) {}
+            return false;
+        }
+
+        function playNote(freq, dur, wave, gainScale, delaySec) {
+            if (!enabled || !unlocked || volume <= 0.01 || isVoiceBusy()) return;
+            try {
+                if (!audioCtx) {
+                    var AC = W.AudioContext || W.webkitAudioContext;
+                    if (!AC) return;
+                    audioCtx = new AC();
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                var t0 = audioCtx.currentTime + (delaySec || 0);
+                var osc = audioCtx.createOscillator();
+                var gain = audioCtx.createGain();
+                osc.type = wave || 'sine';
+                osc.frequency.setValueAtTime(freq, t0);
+                var amp = Math.max(0.005, Math.min(0.22, volume * (gainScale || 0.2)));
+                gain.gain.setValueAtTime(0.0001, t0);
+                gain.gain.linearRampToValueAtTime(amp, t0 + 0.012);
+                gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(t0);
+                osc.stop(t0 + dur + 0.02);
+            } catch(e) {}
+        }
+
+        var soundAPI = {
+            isEnabled: function() { return enabled; },
+            getVolume: function() { return volume; },
+            setEnabled: function(val) {
+                enabled = !!val;
+                W.localStorage.setItem('sm_sound_enabled', String(enabled));
+                syncHud();
+                if (enabled) {
+                    unlockAudio();
+                    playNote(740, 0.09, 'sine', 0.18, 0);
+                }
+                return enabled;
+            },
+            setVolume: function(v) {
+                volume = Math.max(0, Math.min(1, parseFloat(v) || 0));
+                W.localStorage.setItem('sm_sound_volume', String(volume));
+                syncHud();
+            },
+            play: function(kind) {
+                if (!enabled || !unlocked || volume <= 0.01 || isVoiceBusy()) return;
+                switch(kind) {
+                    case 'click': playNote(840, 0.055, 'sine', 0.16, 0); break;
+                    case 'hover': playNote(1180, 0.035, 'sine', 0.055, 0); break;
+                    case 'navigate':
+                        playNote(520, 0.08, 'triangle', 0.14, 0);
+                        playNote(780, 0.10, 'sine', 0.14, 0.055);
+                        break;
+                    case 'success':
+                        playNote(523.25, 0.12, 'sine', 0.18, 0);
+                        playNote(659.25, 0.12, 'sine', 0.18, 0.09);
+                        playNote(783.99, 0.22, 'sine', 0.20, 0.18);
+                        break;
+                    case 'achievement':
+                        [523.25, 659.25, 783.99, 1046.5].forEach(function(f, idx) {
+                            playNote(f, 0.18, 'triangle', 0.19, idx * 0.075);
+                        });
+                        break;
+                    case 'notification':
+                        playNote(880, 0.09, 'sine', 0.16, 0);
+                        playNote(1174.66, 0.16, 'sine', 0.16, 0.08);
+                        break;
+                    case 'download':
+                        playNote(784, 0.09, 'sine', 0.16, 0);
+                        playNote(587.3, 0.09, 'sine', 0.15, 0.07);
+                        playNote(987.8, 0.18, 'triangle', 0.17, 0.15);
+                        break;
+                    case 'error':
+                        playNote(320, 0.12, 'triangle', 0.16, 0);
+                        playNote(240, 0.16, 'triangle', 0.15, 0.10);
+                        break;
+                }
+            }
+        };
+        W.skillmatchSound = soundAPI;
+
+        function mountHud() {
+            if (D.getElementById('sm-sound-hud')) return;
+            var hud = D.createElement('div');
+            hud.id = 'sm-sound-hud';
+            hud.innerHTML =
+                '<button id="sm-hud-btn" type="button" title="Toggle Futuristic Sound Effects">🔊</button>' +
+                '<input id="sm-hud-vol" type="range" min="0" max="100" value="' + Math.round(volume * 100) + '" title="UI Sound Volume" />' +
+                '<span id="sm-hud-lbl" style="font-size:11px;color:#00D4FF;">SFX</span>';
+            D.body.appendChild(hud);
+
+            D.getElementById('sm-hud-btn').addEventListener('click', function(ev) {
+                ev.stopPropagation();
+                soundAPI.setEnabled(!soundAPI.isEnabled());
+            });
+            D.getElementById('sm-hud-vol').addEventListener('input', function(ev) {
+                soundAPI.setVolume((parseFloat(ev.target.value) || 0) / 100);
+                if (!soundAPI.isEnabled() && parseFloat(ev.target.value) > 0) {
+                    soundAPI.setEnabled(true);
+                }
+            });
+        }
+
+        function syncHud() {
+            var btn = D.getElementById('sm-hud-btn');
+            var vol = D.getElementById('sm-hud-vol');
+            var lbl = D.getElementById('sm-hud-lbl');
+            var hud = D.getElementById('sm-sound-hud');
+            if (btn) btn.textContent = enabled ? '🔊' : '🔇';
+            if (vol) vol.value = String(Math.round(volume * 100));
+            if (lbl) lbl.textContent = enabled ? Math.round(volume * 100) + '%' : 'OFF';
+            if (hud) hud.style.borderColor = enabled ? 'rgba(0,245,212,0.48)' : 'rgba(255,46,147,0.38)';
+        }
+
+        mountHud();
+        syncHud();
+
+        D.addEventListener('click', function(e) {
+            var tgt = e.target;
+            if (!tgt || !tgt.closest) return;
+            if (tgt.closest('#sm-sound-hud')) return;
+            if (tgt.closest('[data-testid="stDownloadButton"] button')) {
+                soundAPI.play('download');
+            } else if (tgt.closest('[data-testid="stSidebarNav"] a, .stPageLink a')) {
+                soundAPI.play('navigate');
+            } else if (tgt.closest('button, [role="tab"]')) {
+                var txt = (tgt.closest('button, [role="tab"]').innerText || '');
+                if (!/Record|Replay|Listen|Voice/i.test(txt)) {
+                    soundAPI.play('click');
+                }
+            }
+        }, true);
+
+        var lastHover = 0;
+        D.addEventListener('mouseover', function(e) {
+            if (!enabled || !unlocked) return;
+            var now = Date.now();
+            if (now - lastHover < 260) return;
+            var tgt = e.target;
+            if (tgt && tgt.closest && tgt.closest('.workflow-card, .career-card, .sm-badge-card, button[kind="primary"]')) {
+                lastHover = now;
+                soundAPI.play('hover');
+            }
+        }, {passive: true});
+
+        W.__smEnsureUI = function() {
+            if (W.__smCursorDesk) D.body.classList.add('sm-cursor-enabled');
+            if (W.__smPtrState && W.__smPtrState.visible && W.__smRelayPointer) {
+                W.__smRelayPointer(W.__smPtrState.x, W.__smPtrState.y, null);
+            }
+            D.querySelectorAll('iframe').forEach(function(ifr) {
+                if (typeof bindIframe === 'function') bindIframe(ifr);
+            });
+            mountHud();
+            syncHud();
+        };
+        W.__smEnsureUI();
+    } catch(err) {}
+})();
+"""
+
+
 def _inject_parent_runtime(pending_cues: list) -> None:
     """
-    Inject idempotent 3D polyhedron canvas, custom neon cursor + trail + click ripple,
-    Web Audio synthesizer, and floating Sound HUD into `window.parent.document`.
-    Respects reduced-motion, low-core devices, touch devices, autoplay rules, and
-    automatically skips UI SFX while Voice Assistant audio or mic is active.
+    Inject idempotent top-level 3D canvas, persistent GPU neon cursor + trail + click ripples,
+    and Web Audio SFX directly into `window.parent.document.head` so it survives all
+    Streamlit SPA navigations, button reruns, modals, and iframe unmounts.
     """
     cues_json = json.dumps(pending_cues or [])
+    runtime_js_json = json.dumps(_PARENT_RUNTIME_JS).replace("</", "<\\/")
     script_html = f"""
     <script>
     (function() {{
         try {{
             var W = window.parent || window;
             var D = W.document;
-            if (!D || !D.body) return;
+            if (!D || !D.head || !D.body) return;
 
-            // Always ensure Sound Engine + 3D Canvas + Cursor are mounted once per parent document
-            if (!W.__smFuturisticEngine) {{
-                var reducedMotion = W.matchMedia && W.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                var finePointer = W.matchMedia && W.matchMedia('(pointer: fine)').matches;
-                var cores = (W.navigator && W.navigator.hardwareConcurrency) || 4;
-                var mem = (W.navigator && W.navigator.deviceMemory) || 4;
-                var saveData = !!(W.navigator && W.navigator.connection && W.navigator.connection.saveData);
-                var lowPerf = reducedMotion || cores <= 2 || mem <= 2 || saveData;
-
-                // ── A. Lightweight 3D Wireframe Polyhedrons + Particles Canvas ──
-                if (!lowPerf && !D.getElementById('sm-bg-canvas')) {{
-                    var cvs = D.createElement('canvas');
-                    cvs.id = 'sm-bg-canvas';
-                    cvs.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:0;opacity:0.78;';
-                    D.body.appendChild(cvs);
-
-                    var ctx = cvs.getContext('2d');
-                    var width = 0, height = 0;
-                    function resizeCanvas() {{
-                        width = cvs.width = W.innerWidth || 1280;
-                        height = cvs.height = W.innerHeight || 720;
-                    }}
-                    resizeCanvas();
-                    W.addEventListener('resize', resizeCanvas);
-
-                    // Golden ratio icosahedron vertices + edges
-                    var phi = (1 + Math.sqrt(5)) / 2;
-                    var rawV = [
-                        [-1, phi, 0], [1, phi, 0], [-1, -phi, 0], [1, -phi, 0],
-                        [0, -1, phi], [0, 1, phi], [0, -1, -phi], [0, 1, -phi],
-                        [phi, 0, -1], [phi, 0, 1], [-phi, 0, -1], [-phi, 0, 1]
-                    ];
-                    var icoEdges = [
-                        [0,11],[0,5],[0,1],[0,7],[0,10],[1,5],[5,11],[11,10],[10,7],[7,1],
-                        [3,9],[3,4],[3,2],[3,6],[3,8],[4,9],[9,8],[8,6],[6,2],[2,4],
-                        [1,9],[5,4],[11,2],[10,6],[7,8],[0,1],[1,8],[5,9],[11,4],[10,2],[7,6]
-                    ];
-                    // Octahedron vertices + edges
-                    var octV = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
-                    var octEdges = [[0,2],[0,3],[0,4],[0,5],[1,2],[1,3],[1,4],[1,5],[2,4],[4,3],[3,5],[5,2]];
-
-                    var pCount = (width < 768) ? 12 : 28;
-                    var parts = [];
-                    var hues = ['#00D4FF', '#7B2FFF', '#FF2E93', '#00F5D4', '#FFD166'];
-                    for (var i = 0; i < pCount; i++) {{
-                        parts.push({{
-                            x: Math.random(),
-                            y: Math.random(),
-                            z: 0.3 + Math.random() * 0.9,
-                            vy: -0.0004 - Math.random() * 0.0006,
-                            vx: (Math.random() - 0.5) * 0.0003,
-                            r: 1.2 + Math.random() * 2.2,
-                            c: hues[i % hues.length]
-                        }});
-                    }}
-
-                    var mx = 0.5, my = 0.5, t = 0, lastBgTs = 0;
-                    W.addEventListener('pointermove', function(e) {{
-                        if (e.pointerType !== 'touch') {{
-                            mx = e.clientX / Math.max(1, width);
-                            my = e.clientY / Math.max(1, height);
-                        }}
-                    }}, {{passive: true}});
-
-                    function projectPoly(verts, edges, cx, cy, scale, rx, ry, strokeColor, nodeColor) {{
-                        var sinX = Math.sin(rx), cosX = Math.cos(rx);
-                        var sinY = Math.sin(ry), cosY = Math.cos(ry);
-                        var pts = [];
-                        for (var i = 0; i < verts.length; i++) {{
-                            var x = verts[i][0], y = verts[i][1], z = verts[i][2];
-                            var y1 = y * cosX - z * sinX;
-                            var z1 = y * sinX + z * cosX;
-                            var x2 = x * cosY + z1 * sinY;
-                            var z2 = -x * sinY + z1 * cosY;
-                            var fov = 4.2 / (4.2 + z2);
-                            pts.push([cx + x2 * scale * fov, cy + y1 * scale * fov, fov]);
-                        }}
-                        ctx.lineWidth = 1.1;
-                        ctx.strokeStyle = strokeColor;
-                        ctx.beginPath();
-                        for (var e = 0; e < edges.length; e++) {{
-                            var a = pts[edges[e][0]], b = pts[edges[e][1]];
-                            ctx.moveTo(a[0], a[1]);
-                            ctx.lineTo(b[0], b[1]);
-                        }}
-                        ctx.stroke();
-                        ctx.fillStyle = nodeColor;
-                        for (var k = 0; k < pts.length; k++) {{
-                            ctx.beginPath();
-                            ctx.arc(pts[k][0], pts[k][1], 2.2 * pts[k][2], 0, Math.PI * 2);
-                            ctx.fill();
-                        }}
-                    }}
-
-                    function animLoop(ts) {{
-                        if (!D.hidden && (!lastBgTs || ts - lastBgTs >= 32)) {{
-                            lastBgTs = ts;
-                            t += 0.015;
-                            ctx.clearRect(0, 0, width, height);
-
-                            // Floating 3D depth particles
-                            for (var i = 0; i < parts.length; i++) {{
-                                var p = parts[i];
-                                p.y += p.vy;
-                                p.x += p.vx;
-                                if (p.y < -0.05) p.y = 1.05;
-                                if (p.x < -0.05) p.x = 1.05;
-                                if (p.x > 1.05) p.x = -0.05;
-                                var px = p.x * width + (mx - 0.5) * 18 * p.z;
-                                var py = p.y * height + (my - 0.5) * 18 * p.z;
-                                ctx.globalAlpha = 0.36 * p.z;
-                                ctx.fillStyle = p.c;
-                                ctx.beginPath();
-                                ctx.arc(px, py, p.r, 0, Math.PI * 2);
-                                ctx.fill();
-                            }}
-                            ctx.globalAlpha = 1;
-
-                            if (width >= 768) {{
-                                var parX = (mx - 0.5) * 26;
-                                var parY = (my - 0.5) * 26;
-                                projectPoly(rawV, icoEdges, width * 0.87 - parX, height * 0.24 - parY, 44, t * 0.7, t * 0.9, 'rgba(0,212,255,0.22)', 'rgba(0,245,212,0.55)');
-                                projectPoly(octV, octEdges, width * 0.14 + parX, height * 0.78 + parY, 46, -t * 0.8, t * 0.6, 'rgba(255,46,147,0.20)', 'rgba(123,47,255,0.55)');
-                            }}
-                        }}
-                        W.requestAnimationFrame(animLoop);
-                    }}
-                    W.requestAnimationFrame(animLoop);
-                }}
-
-                // ── B. Custom Zero-Lag GPU Futuristic Arrow + Magnetic Ring + Trail & Ripples ──
-                var cursorDesktopCapable = !!(W.matchMedia && W.matchMedia('(hover: hover) and (pointer: fine)').matches && !reducedMotion);
-                W.__smCursorDesk = cursorDesktopCapable;
-
-                if (cursorDesktopCapable && !D.getElementById('sm-cursor-pointer')) {{
-                    var fxCanvas = D.createElement('canvas');
-                    fxCanvas.id = 'sm-cursor-fx';
-                    D.body.appendChild(fxCanvas);
-
-                    var ring = D.createElement('div');
-                    ring.id = 'sm-cursor-ring';
-                    D.body.appendChild(ring);
-
-                    var ptr = D.createElement('div');
-                    ptr.id = 'sm-cursor-pointer';
-                    ptr.innerHTML =
-                        '<svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">' +
-                        '<defs>' +
-                        '<radialGradient id="smTipHalo" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(5 5) scale(8)">' +
-                        '<stop offset="0%" stop-color="#00F5D4" stop-opacity="0.55"/><stop offset="100%" stop-color="#00D4FF" stop-opacity="0"/>' +
-                        '</radialGradient>' +
-                        '<linearGradient id="smPtrLeft" x1="3" y1="2" x2="14" y2="23" gradientUnits="userSpaceOnUse">' +
-                        '<stop offset="0%" stop-color="#00F5D4"/><stop offset="60%" stop-color="#00D4FF"/><stop offset="100%" stop-color="#4D7CFE"/>' +
-                        '</linearGradient>' +
-                        '<linearGradient id="smPtrRight" x1="3" y1="2" x2="23" y2="15" gradientUnits="userSpaceOnUse">' +
-                        '<stop offset="0%" stop-color="#38F9D7"/><stop offset="50%" stop-color="#7B2FFF"/><stop offset="100%" stop-color="#FF2E93"/>' +
-                        '</linearGradient>' +
-                        '</defs>' +
-                        '<circle cx="5" cy="5" r="7.5" fill="url(#smTipHalo)"/>' +
-                        '<path d="M3 2L11.6 24.5L13.5 14.5Z" fill="url(#smPtrLeft)"/>' +
-                        '<path d="M3 2L24.5 12.6L13.5 14.5Z" fill="url(#smPtrRight)"/>' +
-                        '<path d="M3 2L24.5 12.6L14.2 14.6L11.6 24.5L3 2Z" stroke="#ECFEFF" stroke-width="1.3" stroke-linejoin="round"/>' +
-                        '<circle cx="11.2" cy="11.2" r="1.45" fill="#FFFFFF"/>' +
-                        '</svg>';
-                    D.body.appendChild(ptr);
-
-                    var fxCtx = fxCanvas.getContext('2d');
-                    var fxW = 0, fxH = 0;
-                    function resizeFx() {{
-                        var dpr = Math.min(1.5, W.devicePixelRatio || 1);
-                        fxW = W.innerWidth || 1280;
-                        fxH = W.innerHeight || 720;
-                        fxCanvas.width = Math.round(fxW * dpr);
-                        fxCanvas.height = Math.round(fxH * dpr);
-                        if (fxCtx) fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-                    }}
-                    resizeFx();
-                    W.addEventListener('resize', resizeFx, {{passive: true}});
-
-                    var trail = [];
-                    var ripples = [];
-                    var trailHues = ['#00F5D4', '#00D4FF', '#7B2FFF', '#FF2E93'];
-                    var stPtr = W.__smPtrState || {{ x: -200, y: -200, visible: false }};
-                    W.__smPtrState = stPtr;
-
-                    var tx = stPtr.x, ty = stPtr.y;
-                    var rx = tx, ry = ty;
-                    var lastSpawnX = tx, lastSpawnY = ty;
-                    var visible = !!stPtr.visible;
-                    var suppressForText = false;
-                    var isHoverState = false;
-                    var isDownState = false;
-                    var pendingTarget = null;
-                    var lastCheckedTarget = null;
-                    var pointerDirty = visible;
-                    var mainRaf = 0;
-                    var lastSpawn = 0;
-
-                    function applyHoverClasses(tgt) {{
-                        if (!tgt || tgt === lastCheckedTarget) return;
-                        lastCheckedTarget = tgt;
-                        if (!tgt.closest) {{
-                            suppressForText = false;
-                            isHoverState = false;
-                        }} else {{
-                            var isSelectBox = !!tgt.closest('[data-baseweb="select"], [role="combobox"], [role="listbox"]');
-                            var isNativeText = !isSelectBox && !!tgt.closest('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([readonly]), textarea, [contenteditable="true"]');
-                            var isInter = isSelectBox || !!tgt.closest('button, a, [role="button"], [role="tab"], [role="option"], .glass-card, .workflow-card, .career-card, .sm-badge-card, [data-testid="stMetric"], summary');
-                            suppressForText = isNativeText;
-                            isHoverState = !isNativeText && isInter;
-                        }}
-                        ring.classList.toggle('is-hover', isHoverState);
-                        ptr.classList.toggle('is-hover', isHoverState);
-                    }}
-
-                    function stepCursorFrame(now) {{
-                        mainRaf = 0;
-                        var keepRunning = false;
-
-                        if (pointerDirty) {{
-                            pointerDirty = false;
-                            if (!visible) {{
-                                rx = tx;
-                                ry = ty;
-                            }}
-                            visible = true;
-                            stPtr.x = tx;
-                            stPtr.y = ty;
-                            stPtr.visible = true;
-                            D.body.classList.add('sm-cursor-enabled');
-                            applyHoverClasses(pendingTarget);
-
-                            var ptrScale = isDownState ? 0.88 : (isHoverState ? 1.12 : 1);
-                            ptr.style.transform = 'translate3d(' + tx + 'px,' + ty + 'px,0) scale(' + ptrScale + ')';
-                            var targetOp = suppressForText ? '0' : '1';
-                            if (ptr.style.opacity !== targetOp) ptr.style.opacity = targetOp;
-                            if (ring.style.opacity !== targetOp) ring.style.opacity = targetOp;
-
-                            if (!suppressForText) {{
-                                var moveDist = Math.hypot(tx - lastSpawnX, ty - lastSpawnY);
-                                if (moveDist > 5 && now - lastSpawn > 18) {{
-                                    lastSpawn = now;
-                                    lastSpawnX = tx;
-                                    lastSpawnY = ty;
-                                    if (trail.length >= 16) trail.shift();
-                                    trail.push({{
-                                        x: tx + 3,
-                                        y: ty + 3,
-                                        vx: (Math.random() - 0.5) * 0.55,
-                                        vy: (Math.random() - 0.5) * 0.55,
-                                        r: 2.0 + Math.random() * 1.4,
-                                        alpha: 0.78,
-                                        color: trailHues[(trail.length + Math.floor(tx)) % trailHues.length]
-                                    }});
-                                }}
-                            }}
-                        }}
-
-                        // Responsive magnetic ring (high-speed lerp + GPU scale — zero layout reflow)
-                        var dx = tx - rx;
-                        var dy = ty - ry;
-                        if (Math.abs(dx) > 0.45 || Math.abs(dy) > 0.45) {{
-                            rx += dx * 0.65;
-                            ry += dy * 0.65;
-                            keepRunning = true;
-                        }} else {{
-                            rx = tx;
-                            ry = ty;
-                        }}
-                        var ringScale = isDownState ? 0.78 : (isHoverState ? 1.38 : 1);
-                        ring.style.transform = 'translate3d(' + rx.toFixed(1) + 'px,' + ry.toFixed(1) + 'px,0) scale(' + ringScale + ')';
-
-                        // Particle trail & click ripples on FX canvas
-                        if (fxCtx && (trail.length > 0 || ripples.length > 0)) {{
-                            fxCtx.clearRect(0, 0, fxW, fxH);
-                            for (var i = trail.length - 1; i >= 0; i--) {{
-                                var p = trail[i];
-                                p.x += p.vx;
-                                p.y += p.vy;
-                                p.alpha *= 0.84;
-                                p.r *= 0.94;
-                                if (p.alpha < 0.05) {{
-                                    trail.splice(i, 1);
-                                    continue;
-                                }}
-                                fxCtx.globalAlpha = p.alpha;
-                                fxCtx.fillStyle = p.color;
-                                fxCtx.beginPath();
-                                fxCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-                                fxCtx.fill();
-                            }}
-                            for (var j = ripples.length - 1; j >= 0; j--) {{
-                                var rp = ripples[j];
-                                rp.r += 3.6;
-                                rp.alpha *= 0.87;
-                                if (rp.alpha < 0.04) {{
-                                    ripples.splice(j, 1);
-                                    continue;
-                                }}
-                                fxCtx.globalAlpha = rp.alpha;
-                                fxCtx.strokeStyle = rp.color;
-                                fxCtx.lineWidth = 2;
-                                fxCtx.beginPath();
-                                fxCtx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
-                                fxCtx.stroke();
-                            }}
-                            fxCtx.globalAlpha = 1;
-                            if (trail.length > 0 || ripples.length > 0) keepRunning = true;
-                        }} else if (fxCtx) {{
-                            fxCtx.clearRect(0, 0, fxW, fxH);
-                        }}
-
-                        if (keepRunning) scheduleCursorFrame();
-                    }}
-
-                    function scheduleCursorFrame() {{
-                        if (!mainRaf) mainRaf = W.requestAnimationFrame(stepCursorFrame);
-                    }}
-
-                    function queueMove(cx, cy, tgt) {{
-                        tx = cx;
-                        ty = cy;
-                        pendingTarget = tgt || pendingTarget;
-                        pointerDirty = true;
-                        scheduleCursorFrame();
-                    }}
-
-                    function triggerRipple(cx, cy) {{
-                        isDownState = true;
-                        ring.classList.add('is-down');
-                        if (ripples.length >= 6) ripples.shift();
-                        ripples.push({{ x: cx, y: cy, r: 6, alpha: 0.90, color: '#00F5D4' }});
-                        ripples.push({{ x: cx, y: cy, r: 2, alpha: 0.70, color: '#FF2E93' }});
-                        pointerDirty = true;
-                        scheduleCursorFrame();
-                        setTimeout(function() {{
-                            isDownState = false;
-                            ring.classList.remove('is-down');
-                            pointerDirty = true;
-                            scheduleCursorFrame();
-                        }}, 140);
-                    }}
-
-                    W.__smRelayPointer = function(px, py, tgt) {{ queueMove(px, py, tgt); }};
-                    W.__smRelayClick = function(px, py) {{ triggerRipple(px, py); }};
-
-                    var moveEvtName = ('onpointerrawupdate' in W) ? 'pointerrawupdate' : 'pointermove';
-                    D.addEventListener(moveEvtName, function(e) {{
-                        if (e.pointerType === 'touch') {{
-                            visible = false;
-                            stPtr.visible = false;
-                            D.body.classList.remove('sm-cursor-enabled');
-                            ptr.style.opacity = '0';
-                            ring.style.opacity = '0';
-                            return;
-                        }}
-                        queueMove(e.clientX, e.clientY, e.target);
-                    }}, {{passive: true}});
-
-                    if (moveEvtName !== 'pointermove') {{
-                        D.addEventListener('pointermove', function(e) {{
-                            if (e.pointerType !== 'touch') queueMove(e.clientX, e.clientY, e.target);
-                        }}, {{passive: true}});
-                    }}
-
-                    D.addEventListener('pointerdown', function(e) {{
-                        if (e.pointerType === 'touch') return;
-                        queueMove(e.clientX, e.clientY, e.target);
-                        triggerRipple(e.clientX, e.clientY);
-                    }}, {{passive: true}});
-
-                    D.documentElement.addEventListener('mouseleave', function(e) {{
-                        if (!e.relatedTarget && !e.toElement) {{
-                            visible = false;
-                            stPtr.visible = false;
-                            ptr.style.opacity = '0';
-                            ring.style.opacity = '0';
-                        }}
-                    }});
-
-                    W.addEventListener('blur', function() {{
-                        visible = false;
-                        stPtr.visible = false;
-                        ptr.style.opacity = '0';
-                        ring.style.opacity = '0';
-                    }});
-
-                    if (visible && tx >= 0 && ty >= 0) {{
-                        D.body.classList.add('sm-cursor-enabled');
-                        scheduleCursorFrame();
-                    }}
-                }}
-
-                // ── C. Web Audio Futuristic Sound Engine + HUD ──
-                var storedEnabled = W.localStorage.getItem('sm_sound_enabled');
-                var enabled = (storedEnabled === null) ? true : (storedEnabled === 'true');
-                var volume = parseFloat(W.localStorage.getItem('sm_sound_volume') || '0.35');
-                if (isNaN(volume)) volume = 0.35;
-
-                var audioCtx = null;
-                var unlocked = false;
-
-                function unlockAudio() {{
-                    if (unlocked) return;
-                    unlocked = true;
-                    try {{
-                        var AC = W.AudioContext || W.webkitAudioContext;
-                        if (AC && !audioCtx) audioCtx = new AC();
-                        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
-                    }} catch(e) {{}}
-                }}
-                D.addEventListener('pointerdown', unlockAudio, {{once: true, passive: true}});
-                D.addEventListener('keydown', unlockAudio, {{once: true, passive: true}});
-
-                function isVoiceBusy() {{
-                    try {{
-                        var auds = D.querySelectorAll('audio');
-                        for (var i = 0; i < auds.length; i++) {{
-                            if (!auds[i].paused && !auds[i].ended && auds[i].currentTime > 0) return true;
-                        }}
-                        if (W.speechSynthesis && W.speechSynthesis.speaking) return true;
-                        var stopRec = D.querySelector('[data-testid="stAudioInput"] button[aria-label*="Stop"]');
-                        if (stopRec) return true;
-                    }} catch(e) {{}}
-                    return false;
-                }}
-
-                function playNote(freq, dur, wave, gainScale, delaySec) {{
-                    if (!enabled || !unlocked || volume <= 0.01 || isVoiceBusy()) return;
-                    try {{
-                        if (!audioCtx) {{
-                            var AC = W.AudioContext || W.webkitAudioContext;
-                            if (!AC) return;
-                            audioCtx = new AC();
-                        }}
-                        if (audioCtx.state === 'suspended') audioCtx.resume();
-                        var t0 = audioCtx.currentTime + (delaySec || 0);
-                        var osc = audioCtx.createOscillator();
-                        var gain = audioCtx.createGain();
-                        osc.type = wave || 'sine';
-                        osc.frequency.setValueAtTime(freq, t0);
-                        var amp = Math.max(0.005, Math.min(0.22, volume * (gainScale || 0.2)));
-                        gain.gain.setValueAtTime(0.0001, t0);
-                        gain.gain.linearRampToValueAtTime(amp, t0 + 0.012);
-                        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-                        osc.connect(gain);
-                        gain.connect(audioCtx.destination);
-                        osc.start(t0);
-                        osc.stop(t0 + dur + 0.02);
-                    }} catch(e) {{}}
-                }}
-
-                var soundAPI = {{
-                    isEnabled: function() {{ return enabled; }},
-                    getVolume: function() {{ return volume; }},
-                    setEnabled: function(val) {{
-                        enabled = !!val;
-                        W.localStorage.setItem('sm_sound_enabled', String(enabled));
-                        syncHud();
-                        if (enabled) {{
-                            unlockAudio();
-                            playNote(740, 0.09, 'sine', 0.18, 0);
-                        }}
-                        return enabled;
-                    }},
-                    setVolume: function(v) {{
-                        volume = Math.max(0, Math.min(1, parseFloat(v) || 0));
-                        W.localStorage.setItem('sm_sound_volume', String(volume));
-                        syncHud();
-                    }},
-                    play: function(kind) {{
-                        if (!enabled || !unlocked || volume <= 0.01 || isVoiceBusy()) return;
-                        switch(kind) {{
-                            case 'click':
-                                playNote(840, 0.055, 'sine', 0.16, 0);
-                                break;
-                            case 'hover':
-                                playNote(1180, 0.035, 'sine', 0.055, 0);
-                                break;
-                            case 'navigate':
-                                playNote(520, 0.08, 'triangle', 0.14, 0);
-                                playNote(780, 0.10, 'sine', 0.14, 0.055);
-                                break;
-                            case 'success':
-                                playNote(523.25, 0.12, 'sine', 0.18, 0);
-                                playNote(659.25, 0.12, 'sine', 0.18, 0.09);
-                                playNote(783.99, 0.22, 'sine', 0.20, 0.18);
-                                break;
-                            case 'achievement':
-                                [523.25, 659.25, 783.99, 1046.5].forEach(function(f, idx) {{
-                                    playNote(f, 0.18, 'triangle', 0.19, idx * 0.075);
-                                }});
-                                break;
-                            case 'notification':
-                                playNote(880, 0.09, 'sine', 0.16, 0);
-                                playNote(1174.66, 0.16, 'sine', 0.16, 0.08);
-                                break;
-                            case 'download':
-                                playNote(784, 0.09, 'sine', 0.16, 0);
-                                playNote(587.3, 0.09, 'sine', 0.15, 0.07);
-                                playNote(987.8, 0.18, 'triangle', 0.17, 0.15);
-                                break;
-                            case 'error':
-                                playNote(320, 0.12, 'triangle', 0.16, 0);
-                                playNote(240, 0.16, 'triangle', 0.15, 0.10);
-                                break;
-                        }}
-                    }}
-                }};
-                W.skillmatchSound = soundAPI;
-
-                // Mount Persistent Floating Sound HUD (ON/OFF + Volume)
-                function mountHud() {{
-                    if (D.getElementById('sm-sound-hud')) return;
-                    var hud = D.createElement('div');
-                    hud.id = 'sm-sound-hud';
-                    hud.innerHTML =
-                        '<button id="sm-hud-btn" type="button" title="Toggle Futuristic Sound Effects">🔊</button>' +
-                        '<input id="sm-hud-vol" type="range" min="0" max="100" value="' + Math.round(volume * 100) + '" title="UI Sound Volume" />' +
-                        '<span id="sm-hud-lbl" style="font-size:11px;color:#00D4FF;">SFX</span>';
-                    D.body.appendChild(hud);
-
-                    D.getElementById('sm-hud-btn').addEventListener('click', function(ev) {{
-                        ev.stopPropagation();
-                        soundAPI.setEnabled(!soundAPI.isEnabled());
-                    }});
-                    D.getElementById('sm-hud-vol').addEventListener('input', function(ev) {{
-                        soundAPI.setVolume((parseFloat(ev.target.value) || 0) / 100);
-                        if (!soundAPI.isEnabled() && parseFloat(ev.target.value) > 0) {{
-                            soundAPI.setEnabled(true);
-                        }}
-                    }});
-                }}
-
-                function syncHud() {{
-                    var btn = D.getElementById('sm-hud-btn');
-                    var vol = D.getElementById('sm-hud-vol');
-                    var lbl = D.getElementById('sm-hud-lbl');
-                    var hud = D.getElementById('sm-sound-hud');
-                    if (btn) btn.textContent = enabled ? '🔊' : '🔇';
-                    if (vol) vol.value = String(Math.round(volume * 100));
-                    if (lbl) lbl.textContent = enabled ? Math.round(volume * 100) + '%' : 'OFF';
-                    if (hud) hud.style.borderColor = enabled ? 'rgba(0,245,212,0.48)' : 'rgba(255,46,147,0.38)';
-                }}
-
-                mountHud();
-                syncHud();
-
-                // Attach non-intrusive interaction sound listeners
-                D.addEventListener('click', function(e) {{
-                    var tgt = e.target;
-                    if (!tgt || !tgt.closest) return;
-                    if (tgt.closest('#sm-sound-hud')) return;
-                    if (tgt.closest('[data-testid="stDownloadButton"] button')) {{
-                        soundAPI.play('download');
-                    }} else if (tgt.closest('[data-testid="stSidebarNav"] a, .stPageLink a')) {{
-                        soundAPI.play('navigate');
-                    }} else if (tgt.closest('button, [role="tab"]')) {{
-                        // Skip playback interference if clicking mic or voice play button
-                        var txt = (tgt.closest('button, [role="tab"]').innerText || '');
-                        if (!/Record|Replay|Listen|Voice/i.test(txt)) {{
-                            soundAPI.play('click');
-                        }}
-                    }}
-                }}, true);
-
-                var lastHover = 0;
-                D.addEventListener('mouseover', function(e) {{
-                    if (!enabled || !unlocked) return;
-                    var now = Date.now();
-                    if (now - lastHover < 260) return;
-                    var tgt = e.target;
-                    if (tgt && tgt.closest && tgt.closest('.workflow-card, .career-card, .sm-badge-card, button[kind="primary"]')) {{
-                        lastHover = now;
-                        soundAPI.play('hover');
-                    }}
-                }}, {{passive: true}});
-
-                W.__smEnsureUI = function() {{
-                    if (W.__smCursorDesk) D.body.classList.add('sm-cursor-enabled');
-                    if (W.__smPtrState && W.__smPtrState.visible && W.__smRelayPointer) {{
-                        W.__smRelayPointer(W.__smPtrState.x, W.__smPtrState.y, null);
-                    }}
-                    mountHud();
-                    syncHud();
-                }};
-                W.__smFuturisticEngine = true;
+            if (W.__smEngineVer !== 4) {{
+                var oldScr = D.getElementById('sm-futuristic-runtime-v4');
+                if (oldScr && oldScr.parentNode) oldScr.parentNode.removeChild(oldScr);
+                var s = D.createElement('script');
+                s.id = 'sm-futuristic-runtime-v4';
+                s.text = {runtime_js_json};
+                D.head.appendChild(s);
+            }} else if (W.__smEnsureUI) {{
+                W.__smEnsureUI();
             }}
 
-            // Keep cursor active and HUD mounted across Streamlit page switches & reruns
-            if (W.__smEnsureUI) W.__smEnsureUI();
-
-            // Play any queued server-triggered sound cues (e.g. success after submit/switch_page)
             var cues = {cues_json};
             if (W.skillmatchSound && Array.isArray(cues)) {{
                 cues.forEach(function(c, idx) {{

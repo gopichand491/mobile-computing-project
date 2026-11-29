@@ -263,8 +263,14 @@ section[data-testid="stMain"] .block-container {
 }
 
 #sm-cursor-ring,
-#sm-cursor-pointer {
+#sm-cursor-pointer,
+#sm-cursor-ring *,
+#sm-cursor-pointer * {
     pointer-events: none !important;
+}
+
+#sm-cursor-ring,
+#sm-cursor-pointer {
     position: fixed;
     top: 0;
     left: 0;
