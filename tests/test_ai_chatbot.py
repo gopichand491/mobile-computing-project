@@ -100,6 +100,8 @@ def test_missing_api_key_uses_local_ai(sample_student_id):
     orig_g = os.environ.pop("GEMINI_API_KEY", None)
     orig_o = os.environ.pop("OPENAI_API_KEY", None)
     orig_google = os.environ.pop("GOOGLE_API_KEY", None)
+    orig_dis = os.environ.get("SKILLMATCH_DISABLE_SECRETS_FILE")
+    os.environ["SKILLMATCH_DISABLE_SECRETS_FILE"] = "1"
 
     try:
         # Should NOT raise an error; should return a helpful Built-in Local AI response
@@ -108,6 +110,10 @@ def test_missing_api_key_uses_local_ai(sample_student_id):
         assert len(response) > 50
         assert "Career" in response or "SkillMatch" in response or "Recommendation" in response
     finally:
+        if orig_dis is None:
+            os.environ.pop("SKILLMATCH_DISABLE_SECRETS_FILE", None)
+        else:
+            os.environ["SKILLMATCH_DISABLE_SECRETS_FILE"] = orig_dis
         if orig_g:
             os.environ["GEMINI_API_KEY"] = orig_g
         if orig_o:
@@ -259,5 +265,46 @@ def test_gemini_connection_network_error_never_leaks_key(monkeypatch):
     assert res["ok"] is False
     assert secret not in res["error"]
     assert "[REDACTED_KEY]" in res["error"]
+
+
+def test_save_gemini_api_key_preserves_existing_secrets(tmp_path):
+    from modules.ai_chatbot import save_gemini_api_key
+    import tomllib
+
+    sec_file = tmp_path / ".streamlit" / "secrets.toml"
+    sec_file.parent.mkdir(parents=True, exist_ok=True)
+    sec_file.write_text(
+        '# Existing comment\n'
+        'OPENAI_API_KEY = "sk-existing-secret-preserve-me"\n'
+        'GEMINI_API_KEY = "AIzaSyOldKey000000000000000000"\n\n'
+        '[database]\n'
+        'url = "sqlite:///skillmatch.db"\n',
+        encoding="utf-8",
+    )
+
+    new_k = "AIzaSyNewPersistentKey123456789012345"
+    res = save_gemini_api_key(new_k, secrets_path=str(sec_file))
+    assert res["saved_file"] is True
+
+    parsed = tomllib.loads(sec_file.read_text(encoding="utf-8"))
+    assert parsed["GEMINI_API_KEY"] == new_k
+    assert parsed["OPENAI_API_KEY"] == "sk-existing-secret-preserve-me"
+    assert parsed["database"]["url"] == "sqlite:///skillmatch.db"
+
+
+def test_save_gemini_api_key_inserts_before_sections(tmp_path):
+    from modules.ai_chatbot import save_gemini_api_key
+    import tomllib
+
+    sec_file = tmp_path / "secrets.toml"
+    sec_file.write_text('[custom]\nfoo = "bar"\n', encoding="utf-8")
+
+    new_k = "AIzaSyTopLevelBeforeSection1234567890"
+    res = save_gemini_api_key(new_k, secrets_path=str(sec_file))
+    assert res["saved_file"] is True
+
+    parsed = tomllib.loads(sec_file.read_text(encoding="utf-8"))
+    assert parsed["GEMINI_API_KEY"] == new_k
+    assert parsed["custom"]["foo"] == "bar"
 
 

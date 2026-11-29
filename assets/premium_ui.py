@@ -817,7 +817,14 @@ def _inject_parent_runtime(pending_cues: list) -> None:
 @st.dialog("🤖 SkillMatch AI Career Assistant", width="large")
 def show_ai_assistant_dialog():
     """Renders the interactive AI Career Mentor modal accessible from any page."""
-    from modules.ai_chatbot import get_api_credentials, generate_ai_response, stream_text
+    from modules.ai_chatbot import (
+        get_api_credentials,
+        generate_ai_response,
+        is_plausible_gemini_key,
+        save_gemini_api_key,
+        stream_text,
+        test_gemini_connection,
+    )
 
     if "chat_messages" not in st.session_state:
         st.session_state.chat_messages = []
@@ -855,24 +862,24 @@ def show_ai_assistant_dialog():
             )
         with c_k2:
             if st.button("💾 Activate", key="dlg_save_key", use_container_width=True):
-                clean_k = user_key.strip().strip('"').strip("'")
-                if not clean_k or len(clean_k) < 20:
+                clean_k = user_key.strip().strip('"').strip("'") or (creds.get("gemini_key") or "")
+                if not is_plausible_gemini_key(clean_k):
                     st.error("Enter a valid Google Gemini API key (starts with 'AIzaSy').")
                 else:
-                    st.session_state["GEMINI_API_KEY"] = clean_k
-                    st.session_state["custom_gemini_key"] = clean_k
-                    if save_to_secrets:
-                        try:
-                            root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-                            sec_dir = os.path.join(root_dir, ".streamlit")
-                            os.makedirs(sec_dir, exist_ok=True)
-                            with open(os.path.join(sec_dir, "secrets.toml"), "w", encoding="utf-8") as sf:
-                                sf.write(f'# SkillMatch Streamlit Secrets\nGEMINI_API_KEY = "{clean_k}"\n')
-                        except Exception:
-                            pass
-                    queue_sound("success")
-                    st.success("✅ Live AI Activated!")
-                    st.rerun()
+                    probe = test_gemini_connection(clean_k)
+                    if probe.get("ok"):
+                        import hashlib
+                        sig_k = hashlib.sha256(clean_k.encode("utf-8")).hexdigest()[:12]
+                        st.session_state["GEMINI_API_KEY"] = clean_k
+                        st.session_state["custom_gemini_key"] = clean_k
+                        st.session_state["gemini_conn_status"] = {**probe, "key_sig": sig_k}
+                        if save_to_secrets or not creds.get("gemini_key"):
+                            save_gemini_api_key(clean_k)
+                        queue_sound("success")
+                        st.success(f"✅ Live AI Activated ({probe.get('model')}) & Saved!")
+                        st.rerun()
+                    else:
+                        st.error(f"❌ Verification failed: {probe.get('error')}")
 
         if creds["is_configured"] and st.button("🔄 Reset to Local AI", key="dlg_reset_key", use_container_width=True):
             st.session_state.pop("GEMINI_API_KEY", None)

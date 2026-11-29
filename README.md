@@ -181,7 +181,7 @@ SkillMatch/
 │   ├── validate_gemini_key.py          # Diagnostic tool for verifying Gemini API keys
 │
 ├── assets/mic_component/               # Bi-directional hardware microphone selector & live VU recorder
-└── tests/                              # 11 automated pytest suites (145 tests) + verify_features.py
+└── tests/                              # 11 automated pytest suites (147 tests) + verify_features.py
 ```
 
 ---
@@ -273,8 +273,8 @@ python -m pytest tests/ -v
 python tests/verify_features.py
 ```
 
-### Automated Test Suites (145 tests across 11 files)
-- `tests/test_ai_chatbot.py` (14 tests): Credential lookup, key redaction, connection test & 404 model discovery, context building, streaming, Local AI intents, API error fallback
+### Automated Test Suites (147 tests across 11 files)
+- `tests/test_ai_chatbot.py` (16 tests): Credential lookup, non-destructive `secrets.toml` persistence, key redaction, connection test & 404 model discovery, context building, streaming, Local AI intents, API error fallback
 - `tests/test_career_prediction.py` (30 tests): Readiness dimensions, 1–5 & 0–100 score normalization, O*NET integration, 4-stage roadmaps, Learning Pathway sync
 - `tests/test_database.py` (6 tests): Student CRUD, validation, email login, skill persistence
 - `tests/test_job_opportunities.py` (27 tests): Text/skill matching, job type inference, eligibility labels, cache clearing, mocked API filters, zero-fabrication guarantee

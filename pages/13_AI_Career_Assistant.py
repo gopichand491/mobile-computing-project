@@ -28,6 +28,8 @@ from modules.ai_chatbot import (
     get_api_credentials,
     generate_ai_response,
     is_plausible_gemini_key,
+    is_streamlit_cloud,
+    save_gemini_api_key,
     stream_text,
     test_gemini_connection,
 )
@@ -95,17 +97,19 @@ with st.sidebar:
         st.markdown("""
         Upgrade from Built-in Local AI to live cloud LLM responses anytime by entering your free API key from Google AI Studio:
         """)
+        if creds.get("provider") == "gemini" and creds.get("gemini_key"):
+            st.caption(f"🔑 Saved Key Active: `{creds.get('masked_key') or 'Configured'}` (`{creds.get('source') or 'secrets'}`)")
         user_key = st.text_input(
             "Gemini API Key:",
             type="password",
-            placeholder="AIzaSy...",
-            value=st.session_state.get("GEMINI_API_KEY") or st.session_state.get("custom_gemini_key", "")
+            placeholder="Saved key active (leave blank to keep, or enter new AIzaSy... key)" if creds.get("gemini_key") else "AIzaSy...",
+            value="",
         )
-        save_to_local_file = st.checkbox("💾 Save key to local `.streamlit/secrets.toml`", value=True)
+        save_to_local_file = st.checkbox("💾 Auto-save key to local `.streamlit/secrets.toml`", value=True)
         c_act1, c_act2 = st.columns(2)
         with c_act1:
             if st.button("🚀 Verify & Connect", use_container_width=True):
-                clean_k = user_key.strip().strip('"').strip("'")
+                clean_k = user_key.strip().strip('"').strip("'") or (creds.get("gemini_key") or "")
                 if not is_plausible_gemini_key(clean_k):
                     st.error("⚠️ Invalid key format. Google Gemini keys start with 'AIzaSy' and are at least 20 characters.")
                 else:
@@ -116,33 +120,25 @@ with st.sidebar:
                     if probe["ok"]:
                         st.session_state["GEMINI_API_KEY"] = clean_k
                         st.session_state["custom_gemini_key"] = clean_k
-                        if save_to_local_file:
-                            try:
-                                sec_dir = os.path.join(ROOT, ".streamlit")
-                                os.makedirs(sec_dir, exist_ok=True)
-                                sec_file = os.path.join(sec_dir, "secrets.toml")
-                                with open(sec_file, "w", encoding="utf-8") as sf:
-                                    sf.write(f'# SkillMatch Streamlit Secrets\nGEMINI_API_KEY = "{clean_k}"\n')
-                            except Exception:
-                                pass
+                        if save_to_local_file or not creds.get("gemini_key"):
+                            save_res = save_gemini_api_key(clean_k)
+                            if not save_res.get("saved_file") and save_res.get("is_cloud"):
+                                st.info(save_res.get("message"))
                         st.success(f"✅ Connected live to `{probe['model']}`!")
                         st.rerun()
                     else:
                         st.error(f"❌ Connection failed: {probe['error']}")
         with c_act2:
             if creds["is_configured"]:
-                if st.button("🔄 Reset to Local AI", use_container_width=True):
+                if st.button("🔄 Reset Session", use_container_width=True):
                     st.session_state.pop("GEMINI_API_KEY", None)
                     st.session_state.pop("custom_gemini_key", None)
                     st.session_state.pop("gemini_conn_status", None)
-                    sec_file = os.path.join(ROOT, ".streamlit", "secrets.toml")
-                    if os.path.exists(sec_file):
-                        try:
-                            os.remove(sec_file)
-                        except Exception:
-                            pass
-                    st.success("Switched to Built-in Local AI.")
+                    st.success("Session override cleared. Saved secrets remain intact.")
                     st.rerun()
+
+        if is_streamlit_cloud():
+            st.caption("☁️ Deployed on Streamlit Cloud: add `GEMINI_API_KEY` in App Settings → Secrets for permanent storage.")
 
         if creds["provider"] == "gemini" and creds.get("gemini_key"):
             if st.button("🔌 Test Live Gemini API", use_container_width=True):

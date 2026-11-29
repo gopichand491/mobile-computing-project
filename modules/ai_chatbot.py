@@ -59,6 +59,8 @@ def _read_secrets_toml_fallback() -> Dict[str, Optional[str]]:
     Directly inspect local `.streamlit/secrets.toml` (project root and user home)
     as a fallback when running scripts outside Streamlit's runtime or before secrets reload.
     """
+    if os.environ.get("SKILLMATCH_DISABLE_SECRETS_FILE") == "1":
+        return {"gemini": None, "openai": None}
     found: Dict[str, Optional[str]] = {"gemini": None, "openai": None}
     project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     candidate_paths = [
@@ -105,6 +107,119 @@ def _read_secrets_toml_fallback() -> Dict[str, Optional[str]]:
         if found["gemini"] and found["openai"]:
             break
     return found
+
+
+def is_streamlit_cloud() -> bool:
+    """Detect whether the app appears to be running on Streamlit Community Cloud."""
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return (
+        project_root.startswith("/mount/src/")
+        or os.environ.get("STREAMLIT_SHARING_MODE", "").lower() in ("1", "true", "streamlit")
+        or os.environ.get("IS_STREAMLIT_CLOUD", "").lower() in ("1", "true")
+        or os.path.expanduser("~") == "/home/appuser"
+    )
+
+
+def save_gemini_api_key(
+    api_key: str,
+    secrets_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Persist a verified Gemini API key non-destructively into `.streamlit/secrets.toml`,
+    preserving all existing secrets, sections, and comments.
+    Handles read-only filesystems on Streamlit Cloud without raising.
+    """
+    clean_k = str(api_key or "").strip().strip('"').strip("'")
+    if not is_plausible_gemini_key(clean_k):
+        return {
+            "saved_file": False,
+            "path": "",
+            "is_cloud": is_streamlit_cloud(),
+            "message": "Invalid Gemini API key format.",
+        }
+
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    target_path = secrets_path or os.path.join(project_root, ".streamlit", "secrets.toml")
+    cloud_env = is_streamlit_cloud()
+
+    safe_val = clean_k.replace("\\", "\\\\").replace('"', '\\"')
+    new_assignment = f'GEMINI_API_KEY = "{safe_val}"'
+
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
+        if os.path.isfile(target_path):
+            with open(target_path, "r", encoding="utf-8", errors="replace") as rf:
+                orig_lines = rf.read().splitlines()
+
+            out_lines: List[str] = []
+            replaced = False
+            in_top_level = True
+            first_section_idx: Optional[int] = None
+
+            for raw_line in orig_lines:
+                stripped = raw_line.strip()
+                if stripped.startswith("[") and not stripped.startswith("[["):
+                    if in_top_level and first_section_idx is None:
+                        first_section_idx = len(out_lines)
+                    in_top_level = False
+
+                if in_top_level and stripped and not stripped.startswith("#") and "=" in stripped:
+                    lhs = stripped.split("=", 1)[0].strip()
+                    if lhs == "GEMINI_API_KEY" and not replaced:
+                        out_lines.append(new_assignment)
+                        replaced = True
+                        continue
+
+                out_lines.append(raw_line)
+
+            if not replaced:
+                if first_section_idx is not None:
+                    out_lines.insert(first_section_idx, new_assignment)
+                else:
+                    if out_lines and out_lines[-1].strip():
+                        out_lines.append(new_assignment)
+                    else:
+                        if not out_lines:
+                            out_lines.append("# SkillMatch Streamlit Secrets")
+                        out_lines.append(new_assignment)
+
+            content = "\n".join(out_lines).rstrip("\n") + "\n"
+        else:
+            content = f"# SkillMatch Streamlit Secrets\n{new_assignment}\n"
+
+        # Validate TOML structure before persisting
+        try:
+            import tomllib
+            parsed = tomllib.loads(content)
+            if parsed.get("GEMINI_API_KEY") != clean_k:
+                raise ValueError("TOML verification mismatch for GEMINI_API_KEY")
+        except ImportError:
+            pass
+
+        with open(target_path, "w", encoding="utf-8") as wf:
+            wf.write(content)
+
+        return {
+            "saved_file": True,
+            "path": target_path,
+            "is_cloud": cloud_env,
+            "message": (
+                "Saved to local secrets. On Streamlit Cloud, also add GEMINI_API_KEY in App Settings -> Secrets for permanent Cloud storage."
+                if cloud_env
+                else "Saved persistently to .streamlit/secrets.toml"
+            ),
+        }
+    except Exception as exc:
+        return {
+            "saved_file": False,
+            "path": target_path,
+            "is_cloud": cloud_env,
+            "message": (
+                "Streamlit Cloud detected: configure GEMINI_API_KEY in App Settings -> Secrets for permanent storage."
+                if cloud_env
+                else f"Could not write .streamlit/secrets.toml: {redact_api_key(str(exc), clean_k)}"
+            ),
+        }
 
 
 def is_plausible_gemini_key(key: Optional[str]) -> bool:
@@ -637,11 +752,11 @@ Feel free to ask any specific question about programming, technology stacks, or 
 # ── Cloud LLM API Calls ───────────────────────────────────────────────────────
 
 GEMINI_CHAT_MODELS = [
-    "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
-    "gemini-3.7-flash",
-    "gemini-3.6-flash",
     "gemini-flash-lite-latest",
+    "gemini-3.5-flash",
+    "gemini-3.6-flash",
+    "gemini-3.1-flash-lite",
     "gemini-flash-latest",
 ]
 

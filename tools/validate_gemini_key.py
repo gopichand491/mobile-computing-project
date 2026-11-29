@@ -61,10 +61,11 @@ def validate_gemini_key(api_key: str, save_on_success: bool = False):
     print(f"🔑 Testing API Key: {masked}")
 
     models_to_test = [
-        "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
-        "gemini-3.7-flash",
         "gemini-flash-lite-latest",
+        "gemini-3.5-flash",
+        "gemini-3.6-flash",
+        "gemini-3.1-flash-lite",
         "gemini-flash-latest",
     ]
     headers = {
@@ -91,10 +92,13 @@ def validate_gemini_key(api_key: str, save_on_success: bool = False):
                 print(f"   Response from Google AI: \"{reply}\"")
 
                 if save_on_success:
-                    os.makedirs(os.path.dirname(SECRETS_PATH), exist_ok=True)
-                    with open(SECRETS_PATH, "w", encoding="utf-8") as sf:
-                        sf.write(f'# SkillMatch Streamlit Secrets\nGEMINI_API_KEY = "{api_key}"\n')
-                    print(f"   💾 Saved successfully to: .streamlit/secrets.toml")
+                    sys.path.insert(0, ROOT)
+                    from modules.ai_chatbot import save_gemini_api_key
+                    res = save_gemini_api_key(api_key, secrets_path=SECRETS_PATH)
+                    if res.get("saved_file"):
+                        print("   💾 Saved successfully (preserving existing secrets) to: .streamlit/secrets.toml")
+                    else:
+                        print(f"   ⚠️ {res.get('message')}")
 
                 print("=" * 65)
                 return True

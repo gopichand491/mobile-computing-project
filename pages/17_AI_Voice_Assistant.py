@@ -36,7 +36,13 @@ from assets.mic_component import render_smart_mic_recorder
 from assets.premium_ui import inject_premium_ui, premium_header, neon_divider, render_futuristic_footer
 inject_premium_ui("voice")
 
-from modules.ai_chatbot import get_api_credentials, is_plausible_gemini_key, test_gemini_connection
+from modules.ai_chatbot import (
+    get_api_credentials,
+    is_plausible_gemini_key,
+    is_streamlit_cloud,
+    save_gemini_api_key,
+    test_gemini_connection,
+)
 from modules.student_registration import get_student_by_id, get_student_skills
 from modules.voice_assistant import (
     SUPPORTED_LANGUAGES,
@@ -128,18 +134,20 @@ with st.sidebar:
 
     with st.expander("⚙️ Configure Gemini API Key", expanded=not bool(gemini_live_ok)):
         st.caption("Required for Gemini multimodal Telugu/English Speech-to-Text & Gemini AI reasoning:")
+        if gemini_key:
+            st.caption(f"🔑 Saved Key Loaded: `{creds.get('masked_key') or 'Configured'}` (`{creds.get('source') or 'secrets'}`)")
         new_key = st.text_input(
             "Gemini API Key",
             type="password",
-            placeholder="AIzaSy...",
-            value=gemini_key,
+            placeholder="Saved key active (leave blank to keep, or enter new AIzaSy... key)" if gemini_key else "AIzaSy...",
+            value="",
             key="voice_sidebar_key_input",
         )
-        save_sec = st.checkbox("Save to `.streamlit/secrets.toml`", value=True, key="voice_save_secrets")
+        save_sec = st.checkbox("Auto-save to `.streamlit/secrets.toml`", value=True, key="voice_save_secrets")
         c_k1, c_k2 = st.columns(2)
         with c_k1:
             if st.button("💾 Verify & Activate", key="voice_activate_key", width="stretch"):
-                clean_k = new_key.strip().strip('"').strip("'")
+                clean_k = new_key.strip().strip('"').strip("'") or gemini_key
                 if not is_plausible_gemini_key(clean_k):
                     st.error("Enter a valid Google Gemini API key (e.g., AIzaSy...).")
                 else:
@@ -150,14 +158,8 @@ with st.sidebar:
                     if probe["ok"]:
                         st.session_state["GEMINI_API_KEY"] = clean_k
                         st.session_state["custom_gemini_key"] = clean_k
-                        if save_sec:
-                            try:
-                                sec_dir = os.path.join(ROOT, ".streamlit")
-                                os.makedirs(sec_dir, exist_ok=True)
-                                with open(os.path.join(sec_dir, "secrets.toml"), "w", encoding="utf-8") as sf:
-                                    sf.write(f'# SkillMatch Streamlit Secrets\nGEMINI_API_KEY = "{clean_k}"\n')
-                            except Exception:
-                                pass
+                        if save_sec or not gemini_key:
+                            save_gemini_api_key(clean_k)
                         st.success(f"Connected live to `{probe['model']}`!")
                         st.rerun()
                     else:
@@ -175,6 +177,8 @@ with st.sidebar:
                     probe = test_gemini_connection(gemini_key)
                 st.session_state["gemini_conn_status"] = {**probe, "key_sig": gemini_sig}
                 st.rerun()
+        if is_streamlit_cloud():
+            st.caption("☁️ Deployed on Streamlit Cloud: set `GEMINI_API_KEY` in App Settings → Secrets for permanent storage across Cloud reboots.")
 
     st.markdown("---")
     if student:
